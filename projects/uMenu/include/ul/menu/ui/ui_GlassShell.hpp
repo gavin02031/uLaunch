@@ -138,6 +138,12 @@ namespace ul::menu::ui {
         bool safe_mode = false;
         bool hide_lockscreen_previews=false;
         bool enhanced_glass = false;
+        bool quality_render=false;
+        void ToggleRenderProfile();
+        std::chrono::steady_clock::time_point next_status{};
+        int battery_pct=0;
+        std::string clock_text="--:--",battery_text="--%";
+        void ReadStatus();
         LiquidGlass liquid_glass;
         void ToggleEnhancedGlass();
         size_t material_bytes = 0;
@@ -145,6 +151,9 @@ namespace ul::menu::ui {
         bool last_conservative=false;
         unsigned material_budget=2;
         void ClearMaterials();
+        std::map<std::string,pu::sdl2::TextureHandle::Ref> surface_cache;
+        unsigned surface_budget=2;
+        void Surface(Renderer &r,int x,int y,int w,int h,int radius,pu::ui::Color tint,bool selected=false);
         bool Conservative() const;
         void ToggleSafeMode();
         float brightness = -1, volume = -1;
