@@ -3,6 +3,7 @@
 #include <map>
 #include <array>
 #include <memory>
+#include <ul/glassnx/FileBrowser.hpp>
 #include <ul/menu/ui/ui_ArtworkClient.hpp>
 #include <ul/menu/ui/ui_LiquidGlass.hpp>
 
@@ -51,6 +52,17 @@ namespace ul::menu::ui {
         // Native Game Hub and collection overview; never retain raw entry pointers.
         int hub_mode=0,hub_focus=0,power_pending=0;
         void OpenPowerSheet();
+        bool files_open=false,files_detail=false;
+        int files_focus=0;
+        std::string files_path="sdmc:/",files_error,files_info;
+        ul::glassnx::DirectorySnapshot files_snapshot;
+        void OpenFiles();
+        void CloseFiles();
+        void LoadFiles(const std::string &path);
+        void FilesBack();
+        void FilesActivate();
+        void FilesInput(u64 down,pu::ui::TouchPoint touch);
+        void RenderFiles(Renderer &r);
         u64 hub_id=0;
         void OpenProfileOverview();
         void CloseHub();
@@ -88,7 +100,9 @@ namespace ul::menu::ui {
         void IconButton(Renderer &r,int x,int y,int w,int h,const std::string &kind,const std::string &label,bool selected,std::function<void()> cb);
         void ReadRecent();
         void SaveRecent();
-        std::vector<u8> backdrop;
+        std::vector<u8> backdrop,blurred_backdrop;
+        int backdrop_blur=-1;
+        void PrepareBackdropBlur();
         pu::sdl2::TextureHandle::Ref theme_wallpaper;
         std::map<int,pu::sdl2::TextureHandle::Ref> theme_previews;
         pu::sdl2::TextureHandle::Ref LoadWallpaper(int index,bool preview);
@@ -211,7 +225,7 @@ namespace ul::menu::ui {
         void MarkListDirty(){list_dirty=true;cached_names.clear();}
         void RecordLaunch(u64 id);
         void PrepareTransition();
-        void Invalidate() {MarkListDirty();CloseHub();CloseGallery();keyboard_open=false;keyboard_draft.clear();close_sheet=false;dock_focus=-1;focus=0;offset=0;animated_focus=-1;alert_offset=0;texts.clear();hits.clear();custom_icons.clear();banner.reset();hero_frost.reset();banner_checked=false;}
+        void Invalidate() {CloseFiles();MarkListDirty();CloseHub();CloseGallery();keyboard_open=false;keyboard_draft.clear();close_sheet=false;dock_focus=-1;focus=0;offset=0;animated_focus=-1;alert_offset=0;texts.clear();hits.clear();custom_icons.clear();banner.reset();hero_frost.reset();banner_checked=false;}
         void HandleInput(u64 down, pu::ui::TouchPoint touch);
         void OnRender(Renderer &r,const s32 x,const s32 y) override;
         void OnInput(const u64,const u64,const u64,const pu::ui::TouchPoint) override {}
