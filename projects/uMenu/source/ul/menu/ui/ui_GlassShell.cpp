@@ -40,10 +40,14 @@ namespace ul::menu::ui {
                 default:return "System shortcut";
             }
         }
-        std::string Clock() {
-            const auto t=os::GetCurrentTime(); char b[16]={};
-            snprintf(b,sizeof(b),"%02d:%02d",int(t.h),int(t.min)); return b;
+        std::string Clock(bool twelve_hour) {
+            const auto t=os::GetCurrentTime(); char b[24]={};
+            if(twelve_hour)snprintf(b,sizeof(b),"%d:%02d %s",int(t.h)%12==0?12:int(t.h)%12,int(t.min),int(t.h)<12?"AM":"PM");
+            else snprintf(b,sizeof(b),"%02d:%02d",int(t.h),int(t.min));
+            return b;
         }
+        constexpr const char *AccentNames[]={"Original","Ocean","Mint","Rose","Lavender","Amber","Ice"};
+        constexpr pu::ui::Color AccentValues[]={{151,171,234,255},{74,157,248,255},{86,211,174,255},{239,126,178,255},{181,146,249,255},{245,184,106,255},{172,221,244,255}};
     }
     GlassShell::GlassShell(EntryMenu::Ref e,std::function<void(u32)> l,std::function<void()> old,std::function<void()> back,std::function<void()> close)
         :entries(e),launch(l),legacy(old),folder_back(back),close_suspended(close) {LoadPreferences();LoadBackdrop();ReadRecent();LoadCategories();
@@ -468,7 +472,7 @@ namespace ul::menu::ui {
             const int idx=start+i,y=342+i*92;
             const auto &item=items[idx];
             const bool selected=idx==files_focus;
-            Surface(r,115,y,1120,80,23,selected?pu::ui::Color{79,117,175,235}:pu::ui::Color{43,58,91,190},selected);
+            Surface(r,115,y,1120,80,23,selected?AccentColor({79,117,175,235}):pu::ui::Color{43,58,91,190},selected);
             Glyph(r,item.directory?"folder":"storage",140,y+18,44);
             Label(r,item.name,205,y+20,37,780);
             Label(r,item.directory?"Folder":item.regular?"File":"Other",1030,y+25,27,180);
@@ -493,10 +497,60 @@ namespace ul::menu::ui {
         Hint(r,1115,932,245,"Y","Refresh");
         if(!items.empty())Label(r,std::to_string(start/6+1)+"/"+std::to_string((items.size()+5)/6),1640,935,30,150,true);
     }
+    pu::ui::Color GlassShell::AccentColor(pu::ui::Color base) const {
+        if(accent_index==0)return base;
+        const auto value=AccentValues[std::clamp(accent_index,0,6)];
+        const auto shade=std::max({int(base.r),int(base.g),int(base.b)});
+        const auto mix=[&](int old,int next){
+            return static_cast<u8>(std::clamp((old*45+(next*shade/255)*55+50)/100,0,255));
+        };
+        return {mix(base.r,value.r),mix(base.g,value.g),mix(base.b,value.b),base.a};
+    }
+    void GlassShell::OpenThemeStudio(){
+        hub_mode=7;hub_focus=accent_index;hub_id=0;hits.clear();touched=true;
+    }
+    void GlassShell::ApplyAccent(int index){
+        if(index<0||index>6||index==accent_index)return;
+        accent_index=index;
+        ClearMaterials();shape_cache.clear();shape_bytes=0;
+        SavePreferences();
+    }
+    void GlassShell::ToggleClockFormat(){
+        clock_12h=!clock_12h;next_status={};SavePreferences();
+    }
+    void GlassShell::RenderThemeStudio(Renderer &r){
+        hits.clear();
+        r->RenderRectangleFill({11,19,42,145},0,0,1920,1080);
+        Surface(r,95,80,1730,920,48,{23,34,61,232});
+        Glyph(r,"palette",155,135,64);
+        Label(r,"Theme Studio",240,123,64,1150);
+        Label(r,"Make Prism your own",155,208,30,1100);
+        Button(r,1490,112,275,82,"B  Back",false,[this](){CloseHub();});
+        for(int i=0;i<8;++i){
+            const int x=155+(i%4)*410,y=280+(i/4)*270;
+            const bool selected=hub_focus==i;
+            Surface(r,x,y,385,240,32,selected?AccentColor({79,117,175,235}):pu::ui::Color{43,58,91,210},selected);
+            if(i<7){
+                FillShape(r,AccentValues[i],x+25,y+22,335,106,26);
+                Label(r,AccentNames[i],x+25,y+145,37,335);
+                Label(r,accent_index==i?"Active accent":"A to apply",x+25,y+194,27,335);
+            }else{
+                Glyph(r,"clock",x+25,y+25,82);
+                Label(r,clock_12h?"12-hour":"24-hour",x+120,y+42,37,240);
+                Label(r,"Clock format",x+25,y+145,37,335);
+                Label(r,"A to switch",x+25,y+194,27,335);
+            }
+            hits.push_back({x,y,385,240,[this,i](){hub_focus=i;HubAction(i);}});
+        }
+        Label(r,"Accent changes apply immediately to the GlassNX shell.",155,838,30,1500);
+        Hint(r,155,925,200,"A","Apply");Hint(r,375,925,220,"B","Back");
+        Hint(r,615,925,250,"D","Navigate");Hint(r,890,925,350,"Y","Reset accent");
+    }
     void GlassShell::OpenPowerSheet(){
         hub_mode=5;hub_focus=0;hub_id=0;power_pending=0;hits.clear();touched=true;
     }
     void GlassShell::HubAction(int action){
+        if(hub_mode==7){if(action<7)ApplyAccent(action);else ToggleClockFormat();return;}
         if(hub_mode==5){
             if(action==0){CloseHub();return;}
             if(action==1){CloseHub();SleepSystem();return;}
@@ -558,18 +612,28 @@ namespace ul::menu::ui {
                 auto cb=hit.action;cb();return;
             }
         }
+        if(hub_mode==7){
+            if(down&HidNpadButton_Y){ApplyAccent(0);return;}
+            if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))hub_focus=std::max(0,hub_focus-4);
+            else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))hub_focus=std::min(7,hub_focus+4);
+            else if(down&(HidNpadButton_Left|HidNpadButton_StickLLeft))hub_focus=std::max(0,hub_focus-1);
+            else if(down&(HidNpadButton_Right|HidNpadButton_StickLRight))hub_focus=std::min(7,hub_focus+1);
+            else if(down&HidNpadButton_A)HubAction(hub_focus);
+            return;
+        }
         const int last=hub_mode==1?4:(hub_mode==4||hub_mode==6)?1:3;
         if(down&(HidNpadButton_Up|HidNpadButton_StickLUp|HidNpadButton_Left|HidNpadButton_StickLLeft))hub_focus=std::max(0,hub_focus-1);
         else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown|HidNpadButton_Right|HidNpadButton_StickLRight))hub_focus=std::min(last,hub_focus+1);
         else if(down&HidNpadButton_A)HubAction(hub_focus);
     }
     void GlassShell::RenderHub(Renderer &r){
+        if(hub_mode==7){RenderThemeStudio(r);return;}
         hits.clear();
         r->RenderRectangleFill({11,19,42,145},0,0,1920,1080);
         Surface(r,95,80,1730,920,48,{23,34,61,232});
         const auto row=[&](int i,const std::string &label,const std::string &detail){
             const int x=1070,y=235+i*132,w=695,h=110;
-            Surface(r,x,y,w,h,26,hub_focus==i?pu::ui::Color{79,117,175,235}:pu::ui::Color{43,58,91,210},hub_focus==i);
+            Surface(r,x,y,w,h,26,hub_focus==i?AccentColor({79,117,175,235}):pu::ui::Color{43,58,91,210},hub_focus==i);
             Label(r,label,x+28,y+12,37,w-60);
             Label(r,detail,x+28,y+61,27,w-60);
             hits.push_back({x,y,w,h,[this,i](){hub_focus=i;HubAction(i);}});
@@ -674,6 +738,8 @@ namespace ul::menu::ui {
             for(unsigned i=0;i<count;i++){unsigned long long id=0;if(fscanf(fp,"%llx",&id)!=1)break;if(id)favorites.push_back(static_cast<u64>(id));}
             // Optional trailing field keeps the v1 preference format backwards compatible.
             int shortcut=0;if(fscanf(fp," Dock %d",&shortcut)==1 && shortcut>=0&&shortcut<6)dock_shortcut=shortcut;
+            int accent=0;if(fscanf(fp," Accent %d",&accent)==1&&accent>=0&&accent<=6)accent_index=accent;
+            int clock=0;if(fscanf(fp," Clock %d",&clock)==1)clock_12h=clock==1;
         }
         fclose(fp);
     }
@@ -683,7 +749,7 @@ namespace ul::menu::ui {
         auto fp=fopen(temp.c_str(),"wb");if(!fp){g_MenuApplication->ShowNotification("Could not save appearance settings");return;}
         bool ok=fprintf(fp,"GlassNX 1 %d %d %d %d %d %u\n",theme,glass,blur,int(motion),int(sort_name),static_cast<unsigned>(favorites.size()))>0;
         for(auto id:favorites)if(fprintf(fp,"%016llx\n",static_cast<unsigned long long>(id))<0)ok=false;
-        if(fprintf(fp,"Dock %d\n",dock_shortcut)<0)ok=false;
+        if(fprintf(fp,"Dock %d\nAccent %d\nClock %d\n",dock_shortcut,accent_index,int(clock_12h))<0)ok=false;
         if(fclose(fp)!=0)ok=false;
         if(ok && rename(temp.c_str(),PrefsPath())==0)return;
         remove(temp.c_str());g_MenuApplication->ShowNotification("Could not save appearance settings");
@@ -928,7 +994,7 @@ namespace ul::menu::ui {
         const char *names[]={"Alerts","Control",DockShortcutNames[dock_shortcut],"Settings","Power"};
         for(int i=0;i<5;i++){
             const int x=390+i*230;
-            if(dock_focus==i)Surface(r,x+12,934,196,108,42,{146,170,230,130},true);
+            if(dock_focus==i)Surface(r,x+12,934,196,108,42,AccentColor({146,170,230,130}),true);
             const bool selected=dock_focus==i;
             const float lift=quality_render&&motion&&!Conservative()?dock_lift[i]:(selected?1.f:0.f);
             const int side=68+int(22*lift),ix=x+110-side/2,iy=932-int(15*lift);
@@ -1172,7 +1238,7 @@ namespace ul::menu::ui {
         if(!gpu)PrepareBackdropBlur();
         const auto shade=WallpaperTint();
         const float radius=std::max(2.f,std::min(13.f,std::min(tw,th)/2.f-1.f));
-        const auto tint=GlassColors[theme];
+        const auto tint=AccentColor(GlassColors[theme]);
         std::vector<u8> rgba(static_cast<size_t>(tw)*th*4);
         auto byte=[](float v){return static_cast<u8>(std::clamp(v,0.f,255.f));};
         for(int py=0;py<th;py++) for(int px=0;px<tw;px++) {
@@ -1187,7 +1253,7 @@ namespace ul::menu::ui {
             const float light=std::max(0.f,1.f-std::abs(d+2.5f)/3.f);
             const float u=float(px)/tw;
             const float angle=.20f+.80f*(1-v)*(1-v);
-            const float lower=std::max(0.f,(v-.70f)/.30f)*(0.30f+0.75f*u);
+            const float lower=std::max(0.f,(v-.70f)/.30f)*(0.31f+0.75f*u);
             const float edge_shadow=std::max(0.f,1.f-std::abs(d+2.f)/3.f)*lower;
             const float reflection=std::max(0.f,1.f-std::abs(float(px)/tw+v*.55f-.4f)/.23f);
             const float shine=(1.f-v)*.052f+reflection*.095f+rim*(selected?.78f:.61f)*angle+light*.065f+rim*lower*.20f;
@@ -1306,7 +1372,7 @@ namespace ul::menu::ui {
         const auto tex=Material(x,y,w,h,selected);
         if(tex)Picture(r,tex,x,y,w,h);
         else {
-            const auto c=GlassColors[theme];
+            const auto c=AccentColor(GlassColors[theme]);
             Surface(r,x,y,w,h,radius,{c.r,c.g,c.b,125},selected);
         }
         if(selected&&quality_render&&!Conservative()) {
@@ -1402,7 +1468,7 @@ namespace ul::menu::ui {
         if(!action.empty()&&w>used+8)Label(r,action,x+used+6,y+3,27,w-used-6);
     }
     void GlassShell::Button(Renderer &r,int x,int y,int w,int h,const std::string &s,bool selected,std::function<void()> cb) {
-        Surface(r,x,y,w,h,h/2,selected?pu::ui::Color{151,171,234,150}:pu::ui::Color{29,32,79,62},selected);
+        Surface(r,x,y,w,h,h/2,selected?AccentColor({151,171,234,150}):pu::ui::Color{29,32,79,62},selected);
         if(s.size()>3 && s[1]==' ' && s[2]==' ' && std::string("ABXYLR+-").find(s[0])!=std::string::npos)
             Hint(r,x+20,y+(h-38)/2,w-40,s.substr(0,1),s.substr(3));
         else Label(r,s,x+w/2,y+(h-37)/2,30,w-24,true);
@@ -1471,7 +1537,7 @@ namespace ul::menu::ui {
     }
     void GlassShell::Segment(Renderer &r,int x,int y,int w,int h,const std::string &kind,const std::string &label,bool selected,std::function<void()> cb) {
         if(selected) {
-            FillShape(r,{171,185,241,120},x,y,w,h,h/2);
+            FillShape(r,AccentColor({171,185,241,120}),x,y,w,h,h/2);
             OutlineShape(r,{218,229,255,135},x,y,w,h,h/2);
         }
         Glyph(r,kind,x+13,y+(h-32)/2,32);
@@ -1526,7 +1592,7 @@ namespace ul::menu::ui {
         (void)r;
     }
     void GlassShell::Tile(Renderer &r,u32 index,int x,int y,int w,int h,bool selected) {
-        if(selected)FillShape(r,{150,168,229,static_cast<u8>(motion?45+40*focus_lift:85)},x,y,w,h,32);
+        if(selected)FillShape(r,AccentColor({150,168,229,static_cast<u8>(motion?45+40*focus_lift:85)}),x,y,w,h,32);
         auto &e=entries->GetEntries().at(index);
         const char *system_glyph=nullptr;
         pu::ui::Color accent{99,125,195,255};
@@ -1589,7 +1655,7 @@ namespace ul::menu::ui {
         if(now<next_status)return;
         next_status=now+std::chrono::seconds(1);
         battery_pct=std::clamp(int(os::GetBatteryLevel()),0,100);
-        battery_text=std::to_string(battery_pct)+"%";clock_text=Clock();
+        battery_text=std::to_string(battery_pct)+"%";clock_text=Clock(clock_12h);
         g_MenuApplication->CheckBatteryNotification(battery_pct,os::IsConsoleCharging());
     }
     void GlassShell::ReadMetrics() {
@@ -1736,7 +1802,7 @@ namespace ul::menu::ui {
                             else {remove("sdmc:/glassnx/titles.tsv.tmp");g_MenuApplication->ShowNotification("Title export failed");}
                         });break;
                     case 7:
-                        row("GlassNX","Version 0.30",[](){ShowAboutDialog();});
+                        row("GlassNX","Version 0.31",[](){ShowAboutDialog();});
                         row("Backend","Based on XorTroll's uLaunch",noop);
                         row("Safe rendering",safe_mode?"Enabled":"Disabled",[this](){ToggleSafeMode();});
                         row("Enhanced GPU glass",enhanced_glass?(quality_render?"Enabled (experimental)":"Inactive in Performance"):"Disabled",[this](){ToggleEnhancedGlass();});
@@ -1750,7 +1816,7 @@ namespace ul::menu::ui {
                {466,680,1360,90,"UI Motion",motion?"On":"Off",[this](){motion=!motion;SavePreferences();}},
                {466,780,650,90,"Lock screen","Open now",[](){g_MenuApplication->LoadMenu(MenuType::Lockscreen);}},
                {1136,780,690,90,"System settings","Native controls",[](){ShowSettingsMenu();}},
-               {466,880,650,90,"Installed themes","Theme manager",[](){ShowThemesMenu();}},
+               {466,880,650,90,"Theme Studio",std::string(AccentNames[accent_index])+" accent",[this](){OpenThemeStudio();}},
                {1136,880,690,90,"Recovery","Legacy menu",legacy}};
         } else if(page==Page::Control) {
             c={{780,255,240,475,"Brightness","",[this](){AdjustSlider(true,brightness>=.95f?.10f:brightness+.10f);}},
@@ -1954,14 +2020,14 @@ namespace ul::menu::ui {
         const char *tabs[]={"Home","Library","Apps","Settings"};
         const char *navicons[]={"home","games","apps","settings"};
         const int pill=565+int(nav_position*198);
-        FillShape(r,{171,185,241,112},pill,32,190,64,32);
+        FillShape(r,AccentColor({171,185,241,112}),pill,32,190,64,32);
         OutlineShape(r,{218,229,255,155},pill,32,190,64,32);
         FillShape(r,{247,249,255,70},pill+25,34,140,3,1);
         for(int i=0;i<4;++i)Segment(r,565+i*198,32,190,64,navicons[i],tabs[i],false,[this,i](){SetPage(static_cast<Page>(i));});
         Surface(r,1460,25,390,78,35,{33,43,75,80});
-        Label(r,clock_text,1480,43,30);
-        if(g_GlobalSettings.wireless_lan_enabled)Glyph(r,"wifi",1600,40,34);
-        else Label(r,"Offline",1580,43,27);
+        Label(r,clock_text,1475,43,clock_12h?27:30,clock_12h?130:115);
+        if(g_GlobalSettings.wireless_lan_enabled)Glyph(r,"wifi",1610,40,34);
+        else Label(r,"Offline",1608,43,27,75);
         Label(r,battery_text,1690,43,30);
         BatteryGlyph(r,1805,40,38);
         hits.push_back({1470,25,380,80,[this](){SetPage(Page::Control);}});
@@ -2118,12 +2184,16 @@ namespace ul::menu::ui {
                 Label(r,sections[setting_section],466,205,45);
                 if(setting_section==0) {
                     Label(r,"Theme",466,265,30);
+                    bool preview_budget=true;
                     for(int i=0;i<4;i++) {
                         const int x=466+i*344;
                         auto it=theme_previews.find(i);
-                        if(it==theme_previews.end())it=theme_previews.emplace(i,LoadWallpaper(i,true)).first;
-                        RoundedArt(r,it->second?it->second:GetBackgroundTexture(),x+6,321,308,113,22);
-                        if(!it->second&&Tints[i].a)FillShape(r,Tints[i],x+6,321,308,113,22);
+                        if(it==theme_previews.end()&&preview_budget&&!Conservative()){
+                            preview_budget=false;it=theme_previews.emplace(i,LoadWallpaper(i,true)).first;
+                        }
+                        const auto preview=it!=theme_previews.end()?it->second:pu::sdl2::TextureHandle::Ref{};
+                        RoundedArt(r,preview?preview:GetBackgroundTexture(),x+6,321,308,113,22);
+                        if(!preview&&Tints[i].a)FillShape(r,Tints[i],x+6,321,308,113,22);
                         if(theme==i)OutlineShape(r,{233,240,255,255},x+3,318,314,119,24);
                         Label(r,Themes[i],x+160,443,27,305,true);
                         hits.push_back({x,315,320,125,[this,i](){SetTheme(i);}});
@@ -2187,7 +2257,7 @@ namespace ul::menu::ui {
                 }
                 if(settings) {
                     const bool selected=focus==static_cast<int>(i);
-                    Surface(r,c.x,c.y,c.w,c.h,26,selected?pu::ui::Color{132,155,223,110}:pu::ui::Color{31,37,76,65},selected);
+                    Surface(r,c.x,c.y,c.w,c.h,26,selected?AccentColor({132,155,223,110}):pu::ui::Color{31,37,76,65},selected);
                 } else Card(r,c.x,c.y,c.w,c.h,focus==static_cast<int>(i));
                 Label(r,c.label,c.x+25,c.y+12,37,c.w-50);
                 Label(r,c.detail,c.x+25,c.y+(settings?51:65),27,c.w-50);
@@ -2200,7 +2270,7 @@ namespace ul::menu::ui {
                     FillCircle(r,{255,255,255,255},x+int(w*value),y+6,17);
                 }
                 if(settings && setting_section==0 && i==2) {
-                    FillShape(r,motion?pu::ui::Color{99,161,238,255}:pu::ui::Color{70,77,120,255},c.x+c.w-180,c.y+22,125,48,24);
+                    FillShape(r,motion?AccentColor({99,161,238,255}):pu::ui::Color{70,77,120,255},c.x+c.w-180,c.y+22,125,48,24);
                     FillCircle(r,{255,255,255,255},c.x+c.w-(motion?81:156),c.y+46,21);
                 }
                 hits.push_back({c.x,c.y,c.w,c.h,[this,i,action=c.action](){focus=static_cast<int>(i);action();}});
