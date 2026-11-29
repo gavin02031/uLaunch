@@ -423,7 +423,7 @@ namespace ul::menu::ui {
         if(item.directory){LoadFiles(child);return;}
         files_detail=true;
         struct stat st{};
-        if(!item.regular||lstat(child.c_str(),&st)!=0||!S_ISREG(st.st_mode)){
+        if(!item.regular||ul::glassnx::FileStatus(child,st)!=0||!S_ISREG(st.st_mode)){
             files_info="File information unavailable";return;
         }
         const auto bytes=static_cast<unsigned long long>(st.st_size);
@@ -1929,6 +1929,11 @@ namespace ul::menu::ui {
             if(!conservative)next_metrics={};
         }
         UpdateMotion();FrameDiagnostics();ReadStatus();
+        if(files_open){
+            Picture(r,ActiveWallpaper(),0,0,1920,1080);
+            const auto tint=WallpaperTint();if(tint.a)r->RenderRectangleFill(tint,0,0,1920,1080);
+            RenderFiles(r);return;
+        }
         if(page!=Page::Settings||setting_section!=0)theme_previews.clear();
         if(quality_render&&enhanced_glass&&!Conservative()) {
             const auto wallpaper=ActiveWallpaper();const auto tint=WallpaperTint();
@@ -1937,7 +1942,6 @@ namespace ul::menu::ui {
         if(page==Page::Home || page==Page::Control || (page==Page::Settings && setting_section==5))ReadMetrics();
         Picture(r,ActiveWallpaper(),0,0,1920,1080);
         const auto scrim=WallpaperTint();if(scrim.a)r->RenderRectangleFill(scrim,0,0,1920,1080);
-        if(files_open){RenderFiles(r);return;}
         if(gallery.active){RenderGallery(r);return;}
         if(hub_mode){RenderHub(r);return;}
         RoundedArt(r,GetSelectedUserIconTexture(),44,24,76,76,37);
