@@ -2,6 +2,7 @@
 #include <ul/menu/ui/ui_ArtworkClient.hpp>
 #include <ul/glassnx/Artwork.hpp>
 #include <ul/glassnx/Surface.hpp>
+#include <ul/glassnx/ShapeRaster.hpp>
 #include <ul/glassnx/LockscreenPrefs.hpp>
 #include <ul/menu/ui/ui_MenuApplication.hpp>
 #include <ul/menu/ui/ui_Common.hpp>
@@ -55,6 +56,7 @@ namespace ul::menu::ui {
     bool GlassShell::Conservative() const {return safe_mode||g_GlobalSettings.IsSuspended();}
     void GlassShell::ClearMaterials(){materials.clear();material_bytes=0;surface_cache.clear();surface_bytes=0;}
     void GlassShell::PrepareTransition(){
+        MarkListDirty();shape_cache.clear();shape_bytes=0;
         CloseHub();CloseGallery();keyboard_open=false;keyboard_draft.clear();close_sheet=false;dock_focus=-1;
         liquid_glass.Release();ClearMaterials();texts.clear();custom_icons.clear();banner.reset();hero_frost.reset();banner_checked=false;
         theme_previews.clear();drag_slider=-1;focus_lift=0;focus_velocity=0;nav_velocity=0;dock_lift.fill(0);dock_velocity.fill(0);
@@ -147,6 +149,7 @@ namespace ul::menu::ui {
         fclose(fp);
     }
     bool GlassShell::SaveCategories() {
+        MarkListDirty();
         const auto path=std::string(PrefsPath())+".categories",temp=path+".tmp";
         auto fp=fopen(temp.c_str(),"wb");if(!fp)return false;
         bool ok=true;
@@ -318,7 +321,7 @@ namespace ul::menu::ui {
             Label(r,"Original game data is unchanged.",1260,775,27,550);
         }
         if(!gallery.error.empty()){
-            r->RenderRoundedRectangleFill({105,47,69,235},110,795,1700,92,30);
+            FillShape(r,{105,47,69,235},110,795,1700,92,30);
             Label(r,gallery.error,140,825,30,1640);
         }
         Button(r,78,960,250,82,"B  Back",false,[this](){CloseGallery();});
@@ -522,7 +525,7 @@ namespace ul::menu::ui {
         Surface(r,155,235,855,360,36,{39,52,86,180});
         if(wide)RoundedArt(r,wide,165,245,835,340,28);
         else if(icon)RoundedArt(r,icon,412,250,340,340,48);
-        Label(r,EntryName(e),155,635,45,855);
+        Label(r,DisplayName(static_cast<u32>(idx)),155,635,45,855);
         Label(r,suspended?"Suspended":std::find(recent.begin(),recent.end(),hub_id)!=recent.end()?"In recent launch history":"Installed title",155,704,37,855);
         char hex[24]={};snprintf(hex,sizeof(hex),"%016llx",static_cast<unsigned long long>(hub_id));
         Label(r,std::string("Title ID  ")+hex,155,770,27,855);
@@ -551,6 +554,7 @@ namespace ul::menu::ui {
         fclose(fp);
     }
     void GlassShell::SaveRecent() {
+        MarkListDirty();
         const std::string path=std::string(PrefsPath())+".recent",temp=path+".tmp";
         auto fp=fopen(temp.c_str(),"wb");if(!fp)return;
         bool ok=true;for(auto id:recent)if(fprintf(fp,"%016llx\n",static_cast<unsigned long long>(id))<0)ok=false;
@@ -574,6 +578,7 @@ namespace ul::menu::ui {
         fclose(fp);
     }
     void GlassShell::SavePreferences() {
+        MarkListDirty();
         const std::string temp=std::string(PrefsPath())+".tmp";
         auto fp=fopen(temp.c_str(),"wb");if(!fp){g_MenuApplication->ShowNotification("Could not save appearance settings");return;}
         bool ok=fprintf(fp,"GlassNX 1 %d %d %d %d %d %u\n",theme,glass,blur,int(motion),int(sort_name),static_cast<unsigned>(favorites.size()))>0;
@@ -625,7 +630,7 @@ namespace ul::menu::ui {
             for(size_t i=0;i<frame_bins.size();++i){cumulative+=frame_bins[i];if(cumulative>=rank){display_p95=float(i+1);break;}}
             frame_count=frame_late=0;frame_bins.fill(0);frame_max=0;frame_window=now;
             if(last_diag_log.time_since_epoch().count()==0||now-last_diag_log>=std::chrono::seconds(10)){
-                UL_LOG_INFO("GlassNX frame sample: page=%d fps=%.1f max_interval_ms=%.1f p95_ms_bin=%.1f late_pct=%.1f render_submit_ms=%.1f material_bytes=%lu conservative=%d quality=%d",int(page),double(display_fps),double(display_max),double(display_p95),double(display_late),double(render_cpu_ms),static_cast<unsigned long>(material_bytes+surface_bytes),int(Conservative()),int(quality_render));
+                UL_LOG_INFO("GlassNX frame sample: page=%d fps=%.1f max_interval_ms=%.1f p95_ms_bin=%.1f late_pct=%.1f render_submit_ms=%.1f material_bytes=%lu conservative=%d quality=%d",int(page),double(display_fps),double(display_max),double(display_p95),double(display_late),double(render_cpu_ms),static_cast<unsigned long>(material_bytes+surface_bytes+shape_bytes),int(Conservative()),int(quality_render));
                 last_diag_log=now;
             }
         }
@@ -742,11 +747,11 @@ namespace ul::menu::ui {
             const bool selected=i==key_focus;
             const bool active=i==40&&keyboard_shift;
             const auto color=selected?pu::ui::Color{66,115,174,255}:active?pu::ui::Color{79,113,176,245}:i==44?pu::ui::Color{36,105,157,245}:pu::ui::Color{62,79,119,225};
-            r->RenderRoundedRectangleFill(color,x,y,w,78,20);
-            r->RenderRoundedRectangle({230,239,255,static_cast<u8>(selected?230:90)},x,y,w,78,20);
+            FillShape(r,color,x,y,w,78,20);
+            OutlineShape(r,{230,239,255,static_cast<u8>(selected?230:90)},x,y,w,78,20);
             if(selected){
-                r->RenderRoundedRectangle({246,250,255,170},x+3,y+3,w-6,72,17);
-                r->RenderRoundedRectangleFill({226,241,255,245},x+w/2-16,y+68,32,4,1);
+                OutlineShape(r,{246,250,255,170},x+3,y+3,w-6,72,17);
+                FillShape(r,{226,241,255,245},x+w/2-16,y+68,32,4,1);
             }
             std::string key;
             if(action)key=KeyboardActions[i-40];
@@ -783,7 +788,7 @@ namespace ul::menu::ui {
         r->RenderRectangleFill({7,12,30,128},0,0,1920,1080);
         // A suspended game uses conservative rendering: no GPU targets or capture.
         Surface(r,460,250,1000,565,60,{35,47,81,207});
-        r->RenderCircleFill({202,106,135,220},960,355,58);
+        FillCircle(r,{202,106,135,220},960,355,58);
         Glyph(r,"power",930,325,60);
         Label(r,"Close game?",960,440,64,850,true);
         Label(r,"Any unsaved progress will be lost.",960,535,37,900,true);
@@ -813,11 +818,11 @@ namespace ul::menu::ui {
     void GlassShell::RenderDock(Renderer &r){
         // Shared lens with icon-first shortcuts, a restrained raised selection,
         // and a detached silhouette. No additional full-screen render target.
-        if(quality_render&&!Conservative())r->RenderRoundedRectangleFill({10,16,39,75},368,925,1184,134,58);
+        if(quality_render&&!Conservative())FillShape(r,{10,16,39,75},368,925,1184,134,58);
         Card(r,370,920,1180,132);
         // A second subtle edge, not another opaque card over the material.
-        if(quality_render&&!Conservative())r->RenderRoundedRectangle({238,248,255,95},374,924,1172,124,50);
-        r->RenderRoundedRectangleFill({241,246,255,60},420,925,1080,3,1);
+        if(quality_render&&!Conservative())OutlineShape(r,{238,248,255,95},374,924,1172,124,50);
+        FillShape(r,{241,246,255,60},420,925,1080,3,1);
         const char *icons[]={"bell","sun",DockShortcutIcons[dock_shortcut],"settings","power"};
         const char *names[]={"Alerts","Control",DockShortcutNames[dock_shortcut],"Settings","Power"};
         for(int i=0;i<5;i++){
@@ -833,14 +838,14 @@ namespace ul::menu::ui {
                 Glyph(r,icons[i],ix+(side-glyph)/2,iy+(side-glyph)/2,glyph);
             }
             Label(r,names[i],x+110,1009,27,208,true);
-            if(selected)r->RenderRoundedRectangleFill({230,241,255,210},x+95,1041,30,4,1);
+            if(selected)FillShape(r,{230,241,255,210},x+95,1041,30,4,1);
             hits.push_back({x,928,220,116,[this,i](){ActivateDock(i);}});
         }
         const auto alerts=g_MenuApplication->GetNotificationHistory().size();
         if(alerts){
             const float lift=quality_render&&motion&&!Conservative()?dock_lift[0]:(dock_focus==0?1.f:0.f);
             const int bx=500+(68+int(22*lift))/2-2,by=937-int(15*lift);
-            r->RenderCircleFill({147,101,162,255},bx,by,18);
+            FillCircle(r,{147,101,162,255},bx,by,18);
             Label(r,alerts>9?"9+":std::to_string(alerts),bx,by-15,27,0,true);
         }
     }
@@ -949,14 +954,31 @@ namespace ul::menu::ui {
         if(p==Page::Control&&!Conservative())next_metrics={};
         page=p; focus=0;offset=0;filter=0;alert_offset=0;animated_focus=-1;search.clear();hits.clear();transition=std::chrono::steady_clock::now();
     }
-    std::vector<u32> GlassShell::List() {
-        std::vector<u32> result;
+    std::string GlassShell::DisplayName(u32 index){
         auto &all=entries->GetEntries();
+        if(index>=all.size())return {};
+        if(index<cached_names.size()&&!cached_names[index].empty())return cached_names[index];
+        return EntryName(all[index]);
+    }
+    const std::vector<u32> &GlassShell::List() {
+        auto &all=entries->GetEntries();
+        const auto revision=entries->GlassEntriesRevision();
+        const bool suspended=g_GlobalSettings.IsSuspended();
+        if(!list_dirty&&list_page==page&&list_filter==filter&&list_sort==sort_name&&
+           list_suspended==suspended&&list_revision==revision&&list_search==search&&cached_names.size()==all.size())
+            return cached_list;
+        if(list_dirty||list_revision!=revision||cached_names.size()!=all.size()){
+            cached_names.assign(all.size(),{});
+            for(size_t i=0;i<all.size();++i)if(!all[i].Is<EntryType::Invalid>())cached_names[i]=EntryName(all[i]);
+        }
+        list_dirty=false;list_page=page;list_filter=filter;list_sort=sort_name;list_suspended=suspended;
+        list_revision=revision;list_search=search;
+        auto &result=cached_list;result.clear();result.reserve(all.size());
         const auto needle=Fold(search);
         for(u32 i=0;i<all.size();++i) {
             auto &e=all[i];
             if(e.Is<EntryType::Invalid>())continue;
-            const auto name=Fold(EntryName(e));
+            const auto name=Fold(cached_names[i]);
             if(!needle.empty() && name.find(needle)==std::string::npos)continue;
             // Installed forwarders can be reported as applications by Horizon.
             // Keep known utilities out of the game shelf; never hide unknown titles.
@@ -986,7 +1008,7 @@ namespace ul::menu::ui {
             } else if(game || g_GlobalSettings.IsEntrySuspended(e)) result.push_back(i);
         }
         if(page==Page::Library && filter==3)std::stable_sort(result.begin(),result.end(),[&](u32 a,u32 b){return std::find(recent.begin(),recent.end(),all[a].app_info.app_id)<std::find(recent.begin(),recent.end(),all[b].app_info.app_id);});
-        else if(sort_name && page!=Page::Home)std::stable_sort(result.begin(),result.end(),[&](u32 a,u32 b){return Fold(EntryName(all[a]))<Fold(EntryName(all[b]));});
+        else if(sort_name && page!=Page::Home)std::stable_sort(result.begin(),result.end(),[&](u32 a,u32 b){return Fold(cached_names[a])<Fold(cached_names[b]);});
         if(page==Page::Home) {
             std::stable_sort(result.begin(),result.end(),[&](u32 a,u32 b){
                 auto rank=[&](u32 i){return all[i].Is<EntryType::Application>()?std::find(recent.begin(),recent.end(),all[i].app_info.app_id):recent.end();};
@@ -1035,7 +1057,7 @@ namespace ul::menu::ui {
             const float light=std::max(0.f,1.f-std::abs(d+2.5f)/3.f);
             const float u=float(px)/tw;
             const float angle=.20f+.80f*(1-v)*(1-v);
-            const float lower=std::max(0.f,(v-.70f)/.30f)*(0.28f+0.75f*u);
+            const float lower=std::max(0.f,(v-.70f)/.30f)*(0.29f+0.75f*u);
             const float edge_shadow=std::max(0.f,1.f-std::abs(d+2.f)/3.f)*lower;
             const float reflection=std::max(0.f,1.f-std::abs(float(px)/tw+v*.55f-.4f)/.23f);
             const float shine=(1.f-v)*.052f+reflection*.095f+rim*(selected?.78f:.61f)*angle+light*.065f+rim*lower*.20f;
@@ -1076,6 +1098,39 @@ namespace ul::menu::ui {
     }
     // Small pre-rasterized translucent panels; a cache hit is one texture copy.
     // Performance mode avoids repeated SDL_gfx rounded fill/outline passes.
+    void GlassShell::Shape(Renderer &r,pu::ui::Color c,int x,int y,int w,int h,int radius,bool outline){
+        if(w<=0||h<=0||c.a==0)return;
+        radius=std::clamp(radius,0,std::min(w,h)/2);
+        if(!outline&&(radius<=1||std::min(w,h)<=3)){r->RenderRectangleFill(c,x,y,w,h);return;}
+        const std::array<int,8> key{w,h,radius,c.r,c.g,c.b,c.a,outline?1:0};
+        if(!quality_render&&!Conservative()){
+            const auto it=shape_cache.find(key);
+            if(it!=shape_cache.end()){Picture(r,it->second,x,y,w,h);return;}
+            // Small glyphs are rasterized at full logical resolution; large
+            // panels use a bounded lower-resolution texture for one-copy drawing.
+            const int scale=std::max(w,h)>320?4:std::max(w,h)>100?2:1;
+            const int tw=(w+scale-1)/scale,th=(h+scale-1)/scale;
+            const size_t bytes=size_t(tw)*th*4;
+            if(shape_budget&&shape_cache.size()<128&&shape_bytes+bytes<=3*1024*1024){
+                --shape_budget;
+                const auto pixels=ul::glassnx::RasterShape(tw,th,float(w),float(h),float(radius),c.r,c.g,c.b,c.a,outline);
+                auto tex=SDL_CreateTexture(pu::ui::render::GetMainRenderer(),SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,tw,th);
+                if(tex){
+                    if(SDL_UpdateTexture(tex,nullptr,pixels.data(),tw*4)==0&&SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_BLEND)==0){
+                        SDL_SetTextureScaleMode(tex,SDL_ScaleModeLinear);
+                        auto handle=pu::sdl2::TextureHandle::New(tex);
+                        shape_cache.emplace(key,handle);shape_bytes+=bytes;
+                        Picture(r,handle,x,y,w,h);return;
+                    }
+                    SDL_DestroyTexture(tex);
+                }
+            }
+        }
+        // Same geometry when cache is warming or allocation is disallowed.
+        const int rad=std::max(1,std::min(radius,std::min(w,h)/2-1));
+        if(outline)r->RenderRoundedRectangle(c,x,y,w,h,rad);
+        else r->RenderRoundedRectangleFill(c,x,y,w,h,rad);
+    }
     void GlassShell::Surface(Renderer &r,int x,int y,int w,int h,int radius,pu::ui::Color tint,bool selected){
         if(w<=0||h<=0)return;
         if(quality_render&&!Conservative()){ul::glassnx::DrawSurface(r,x,y,w,h,radius,tint,selected);return;}
@@ -1113,14 +1168,14 @@ namespace ul::menu::ui {
             }
         }
         // Bounded fallback, also safe while a game is suspended.
-        r->RenderRoundedRectangleFill(tint,x,y,w,h,std::max(1,std::min(radius,std::min(w,h)/2-1)));
-        if(selected)r->RenderRoundedRectangle({237,243,255,210},x,y,w,h,std::max(1,std::min(radius,std::min(w,h)/2-1)));
+        FillShape(r,tint,x,y,w,h,std::max(1,std::min(radius,std::min(w,h)/2-1)));
+        if(selected)OutlineShape(r,{237,243,255,210},x,y,w,h,std::max(1,std::min(radius,std::min(w,h)/2-1)));
     }
     void GlassShell::Card(Renderer &r,int x,int y,int w,int h,bool selected) {
         const int radius=std::min(50,std::min(w,h)/2-1);
         if(quality_render&&!Conservative()){
-            r->RenderRoundedRectangleFill({29,25,66,18},x-4,y+12,w+8,h,radius+4);
-            r->RenderRoundedRectangleFill({18,18,47,32},x,y+5,w,h,radius);
+            FillShape(r,{29,25,66,18},x-4,y+12,w+8,h,radius+4);
+            FillShape(r,{18,18,47,32},x,y+5,w,h,radius);
         }
         if(quality_render&&enhanced_glass&&!Conservative())liquid_glass.Draw(pu::ui::render::GetMainRenderer(),x,y,w,h);
         const auto tex=Material(x,y,w,h,selected);
@@ -1130,8 +1185,8 @@ namespace ul::menu::ui {
             Surface(r,x,y,w,h,radius,{c.r,c.g,c.b,125},selected);
         }
         if(selected&&quality_render&&!Conservative()) {
-            r->RenderRoundedRectangle({178,203,255,130},x-3,y-3,w+6,h+6,radius+3);
-            r->RenderRoundedRectangle({237,243,255,205},x,y,w,h,radius);
+            OutlineShape(r,{178,203,255,130},x-3,y-3,w+6,h+6,radius+3);
+            OutlineShape(r,{237,243,255,205},x,y,w,h,radius);
         }
     }
     void GlassShell::Label(Renderer &r,const std::string &s,int x,int y,int size,int maxw,bool center,bool dark) {
@@ -1180,16 +1235,16 @@ namespace ul::menu::ui {
         int used=0;
         auto face=[&](const std::string &legend,bool stick){
             const int cx=x+used+19,cy=y+19;
-            r->RenderCircleFill({10,18,36,100},cx,cy+2,18);
-            r->RenderCircleFill(white,cx,cy,18);
-            if(stick)r->RenderCircle(ink,cx,cy,15);
+            FillCircle(r,{10,18,36,100},cx,cy+2,18);
+            FillCircle(r,white,cx,cy,18);
+            if(stick)OutlineCircle(r,ink,cx,cy,15);
             Label(r,legend,cx,y+3,27,34,true,true);
             used+=40;
         };
         auto shoulder=[&](const std::string &legend){
             const int width=legend.size()==2?51:38;
-            r->RenderRoundedRectangleFill({10,18,36,100},x+used,y+5,width,32,8);
-            r->RenderRoundedRectangleFill(white,x+used,y+2,width,32,8);
+            FillShape(r,{10,18,36,100},x+used,y+5,width,32,8);
+            FillShape(r,white,x+used,y+2,width,32,8);
             Label(r,legend,x+used+width/2,y+2,27,width-4,true,true);
             used+=width+5;
         };
@@ -1199,24 +1254,24 @@ namespace ul::menu::ui {
         else if(key=="LS"||key=="RS")face(key=="LS"?"L":"R",true);
         else if(key=="+"||key=="-"){
             const int cx=x+19,cy=y+19;
-            r->RenderRoundedRectangleFill({10,18,36,100},cx-16,cy-4,32,12,3);
-            if(key=="+")r->RenderRoundedRectangleFill({10,18,36,100},cx-6,cy-14,12,32,3);
-            r->RenderRoundedRectangleFill(white,cx-16,cy-6,32,12,3);
-            if(key=="+")r->RenderRoundedRectangleFill(white,cx-6,cy-16,12,32,3);
+            FillShape(r,{10,18,36,100},cx-16,cy-4,32,12,3);
+            if(key=="+")FillShape(r,{10,18,36,100},cx-6,cy-14,12,32,3);
+            FillShape(r,white,cx-16,cy-6,32,12,3);
+            if(key=="+")FillShape(r,white,cx-6,cy-16,12,32,3);
             used=40;
         }
         else if(key=="D"||key=="UD"||key=="LRD"||key=="DOWN"||key=="UP"){
             const int cx=x+20,cy=y+19;
             // Cross-shaped directional pad; only relevant arms are bright.
-            r->RenderRoundedRectangleFill(muted,cx-7,cy-19,14,38,3);
-            r->RenderRoundedRectangleFill(muted,cx-19,cy-7,38,14,3);
-            if(key=="D"||key=="UD"||key=="UP")r->RenderRoundedRectangleFill(white,cx-7,cy-19,14,15,3);
-            if(key=="D"||key=="UD"||key=="DOWN")r->RenderRoundedRectangleFill(white,cx-7,cy+4,14,15,3);
+            FillShape(r,muted,cx-7,cy-19,14,38,3);
+            FillShape(r,muted,cx-19,cy-7,38,14,3);
+            if(key=="D"||key=="UD"||key=="UP")FillShape(r,white,cx-7,cy-19,14,15,3);
+            if(key=="D"||key=="UD"||key=="DOWN")FillShape(r,white,cx-7,cy+4,14,15,3);
             if(key=="D"||key=="LRD"){
-                r->RenderRoundedRectangleFill(white,cx-19,cy-7,15,14,3);
-                r->RenderRoundedRectangleFill(white,cx+4,cy-7,15,14,3);
+                FillShape(r,white,cx-19,cy-7,15,14,3);
+                FillShape(r,white,cx+4,cy-7,15,14,3);
             }
-            r->RenderRoundedRectangleFill(ink,cx-5,cy-5,10,10,3);
+            FillShape(r,ink,cx-5,cy-5,10,10,3);
             used=42;
         }else face(key,false);
         if(!action.empty()&&w>used+8)Label(r,action,x+used+6,y+3,27,w-used-6);
@@ -1254,15 +1309,15 @@ namespace ul::menu::ui {
             SDL_SetRenderDrawColor(rr,246,249,255,255);
             for(int i=-1;i<=1;i++)SDL_RenderDrawLine(rr,x+a*size/24+i,y+b*size/24,x+c*size/24+i,y+d*size/24);
         };
-        auto box=[&](int a,int b,int w,int h){r->RenderRoundedRectangle(white,x+a*size/24,y+b*size/24,w*size/24,h*size/24,std::max(2,size/10));};
-        auto dot=[&](int a,int b,int rad){r->RenderCircleFill(white,x+a*size/24,y+b*size/24,std::max(2,rad*size/24));};
+        auto box=[&](int a,int b,int w,int h){OutlineShape(r,white,x+a*size/24,y+b*size/24,w*size/24,h*size/24,std::max(2,size/10));};
+        auto dot=[&](int a,int b,int rad){FillCircle(r,white,x+a*size/24,y+b*size/24,std::max(2,rad*size/24));};
         if(kind=="home"){line(2,11,12,2);line(12,2,22,11);box(5,10,14,12);line(12,16,12,22);}
         else if(kind=="games"){box(2,5,20,14);line(7,9,7,15);line(4,12,10,12);dot(16,10,1);dot(19,13,1);dot(13,13,1);dot(16,16,1);}
-        else if(kind=="apps"){for(int a:{3,13})for(int b:{3,13})r->RenderRoundedRectangleFill({246,249,255,235},x+a*size/24,y+b*size/24,8*size/24,8*size/24,std::max(2,size/10));}
-        else if(kind=="settings"){r->RenderCircle(white,x+size/2,y+size/2,size/4);for(int i=0;i<8;i++){float a=i*3.14159265f/4;line(12+int(7*cosf(a)),12+int(7*sinf(a)),12+int(11*cosf(a)),12+int(11*sinf(a)));}r->RenderCircle(white,x+size/2,y+size/2,std::max(2,size/9));}
+        else if(kind=="apps"){for(int a:{3,13})for(int b:{3,13})FillShape(r,{246,249,255,235},x+a*size/24,y+b*size/24,8*size/24,8*size/24,std::max(2,size/10));}
+        else if(kind=="settings"){OutlineCircle(r,white,x+size/2,y+size/2,size/4);for(int i=0;i<8;i++){float a=i*3.14159265f/4;line(12+int(7*cosf(a)),12+int(7*sinf(a)),12+int(11*cosf(a)),12+int(11*sinf(a)));}OutlineCircle(r,white,x+size/2,y+size/2,std::max(2,size/9));}
         else if(kind=="wifi"){arc(12,19,15,225,315);arc(12,19,10,225,315);arc(12,19,5,225,315);dot(12,20,1);}
         else if(kind=="bluetooth"){line(12,2,12,22);line(12,2,19,8);line(19,8,5,19);line(5,5,19,16);line(19,16,12,22);}
-        else if(kind=="sun"){r->RenderCircle(white,x+size/2,y+size/2,size/5);for(int i=0;i<8;i++){float a=i*3.14159265f/4;line(12+int(7*cosf(a)),12+int(7*sinf(a)),12+int(11*cosf(a)),12+int(11*sinf(a)));}}
+        else if(kind=="sun"){OutlineCircle(r,white,x+size/2,y+size/2,size/5);for(int i=0;i<8;i++){float a=i*3.14159265f/4;line(12+int(7*cosf(a)),12+int(7*sinf(a)),12+int(11*cosf(a)),12+int(11*sinf(a)));}}
         else if(kind=="volume"){box(2,9,5,6);line(7,9,13,4);line(13,4,13,20);line(13,20,7,15);arc(13,12,5,-50,50);arc(13,12,9,-50,50);}
         else if(kind=="lock"){box(5,10,14,12);arc(12,8,4,180,360);line(8,8,8,10);line(16,8,16,10);dot(12,16,1);}
         else if(kind=="power"){arc(12,13,9,-53,233);line(12,1,12,12);}
@@ -1271,15 +1326,15 @@ namespace ul::menu::ui {
         else if(kind=="album"){box(2,3,20,18);line(3,19,10,10);line(10,10,15,16);line(15,16,19,11);dot(17,7,2);}
         else if(kind=="battery"){box(2,6,18,12);r->RenderRectangleFill(white,x+size*20/24,y+size*10/24,size*2/24,size*4/24);}
         else if(kind=="storage"){box(3,5,18,14);line(5,14,19,14);dot(17,17,1);}
-        else if(kind=="clock"){r->RenderCircle(white,x+size/2,y+size/2,size*2/5);line(12,5,12,12);line(12,12,17,15);}
+        else if(kind=="clock"){OutlineCircle(r,white,x+size/2,y+size/2,size*2/5);line(12,5,12,12);line(12,12,17,15);}
         else if(kind=="star"){for(int i=0;i<10;i++){float a=(-90+i*36)*3.14159265f/180,b=(-90+(i+1)*36)*3.14159265f/180;float ra=i%2?4.5f:10.f,rb=i%2?10.f:4.5f;line(12+int(ra*cosf(a)),12+int(ra*sinf(a)),12+int(rb*cosf(b)),12+int(rb*sinf(b)));}}
-        else if(kind=="profile"){r->RenderCircle(white,x+size/2,y+size*7/24,size*4/24);arc(12,22,8,180,360);}
-        else if(kind=="browser"){r->RenderCircle(white,x+size/2,y+size/2,size*10/24);line(8,16,15,6);line(15,6,16,15);line(16,15,8,16);dot(12,12,1);}
+        else if(kind=="profile"){OutlineCircle(r,white,x+size/2,y+size*7/24,size*4/24);arc(12,22,8,180,360);}
+        else if(kind=="browser"){OutlineCircle(r,white,x+size/2,y+size/2,size*10/24);line(8,16,15,6);line(15,6,16,15);line(16,15,8,16);dot(12,12,1);}
         else if(kind=="palette"){arc(12,12,10,30,330);dot(7,8,2);dot(12,5,2);dot(17,8,2);dot(7,15,2);arc(17,17,4,180,360);}
         else if(kind=="amiibo"){arc(12,12,9,10,160);arc(12,12,9,190,340);dot(12,12,3);dot(12,2,1);dot(12,22,1);}
-        else if(kind=="mii"){r->RenderCircle(white,x+size/2,y+size/2,size*10/24);dot(8,9,1);dot(16,9,1);arc(12,13,5,15,165);}
+        else if(kind=="mii"){OutlineCircle(r,white,x+size/2,y+size/2,size*10/24);dot(8,9,1);dot(16,9,1);arc(12,13,5,15,165);}
         else if(kind=="folder"){box(2,7,20,14);line(3,7,3,4);line(3,4,10,4);line(10,4,13,7);line(5,11,19,11);}
-        else if(kind=="search"){r->RenderCircle(white,x+size*9/24,y+size*9/24,size*7/24);line(14,14,22,22);}
+        else if(kind=="search"){OutlineCircle(r,white,x+size*9/24,y+size*9/24,size*7/24);line(14,14,22,22);}
         else {box(3,3,18,18);dot(12,12,2);}
     }
     void GlassShell::IconButton(Renderer &r,int x,int y,int w,int h,const std::string &kind,const std::string &label,bool selected,std::function<void()> cb) {
@@ -1291,8 +1346,8 @@ namespace ul::menu::ui {
     }
     void GlassShell::Segment(Renderer &r,int x,int y,int w,int h,const std::string &kind,const std::string &label,bool selected,std::function<void()> cb) {
         if(selected) {
-            r->RenderRoundedRectangleFill({171,185,241,120},x,y,w,h,h/2);
-            r->RenderRoundedRectangle({218,229,255,135},x,y,w,h,h/2);
+            FillShape(r,{171,185,241,120},x,y,w,h,h/2);
+            OutlineShape(r,{218,229,255,135},x,y,w,h,h/2);
         }
         Glyph(r,kind,x+13,y+(h-32)/2,32);
         Label(r,label,x+54,y+(h-37)/2,30,w-59);
@@ -1346,7 +1401,7 @@ namespace ul::menu::ui {
         (void)r;
     }
     void GlassShell::Tile(Renderer &r,u32 index,int x,int y,int w,int h,bool selected) {
-        if(selected)r->RenderRoundedRectangleFill({150,168,229,static_cast<u8>(motion?45+40*focus_lift:85)},x,y,w,h,32);
+        if(selected)FillShape(r,{150,168,229,static_cast<u8>(motion?45+40*focus_lift:85)},x,y,w,h,32);
         auto &e=entries->GetEntries().at(index);
         const char *system_glyph=nullptr;
         pu::ui::Color accent{99,125,195,255};
@@ -1367,24 +1422,24 @@ namespace ul::menu::ui {
         const int side=base_side+lift*2;
         const int ix=x+(w-side)/2,iy=y+5-lift;
         const int rounding=std::max(20,side/6);
-        if(quality_render&&!Conservative())r->RenderRoundedRectangleFill({15,20,45,65},ix,iy+5,side,side,rounding);
+        if(quality_render&&!Conservative())FillShape(r,{15,20,45,65},ix,iy+5,side,side,rounding);
         if(system_glyph){
             if(auto t=SystemSymbol(system_glyph,true))Picture(r,t,ix,iy,side,side);
             else {
             Surface(r,ix,iy,side,side,rounding,{accent.r,accent.g,accent.b,180},selected);
-            r->RenderRoundedRectangleFill({229,239,255,32},ix+9,iy+9,side-18,side-18,rounding-4);
-            r->RenderCircleFill({22,35,72,70},ix+side/2,iy+side/2,side*33/100);
-            r->RenderCircle({232,244,255,90},ix+side/2,iy+side/2,side*33/100);
+            FillShape(r,{229,239,255,32},ix+9,iy+9,side-18,side-18,rounding-4);
+            FillCircle(r,{22,35,72,70},ix+side/2,iy+side/2,side*33/100);
+            OutlineCircle(r,{232,244,255,90},ix+side/2,iy+side/2,side*33/100);
             const int glyph=side*48/100;
             Glyph(r,system_glyph,ix+(side-glyph)/2,iy+(side-glyph)/2,glyph);
             }
         } else if(icon)RoundedArt(r,icon,ix,iy,side,side,rounding);
         else {Card(r,ix,iy,side,side);Glyph(r,"apps",x+w/2-34,y+h/2-55,68);}
-        if(selected)r->RenderRoundedRectangle({224,236,255,225},ix-3,iy-3,side+6,side+6,rounding+3);
-        const auto name=EntryName(e);
+        if(selected)OutlineShape(r,{224,236,255,225},ix-3,iy-3,side+6,side+6,rounding+3);
+        const auto name=DisplayName(index);
         Label(r,name,x+w/2,y+h-35,27,w-10,true);
         if(e.Is<EntryType::Application>() && Favorite(e.app_info.app_id)) {
-            r->RenderCircleFill({50,49,98,220},x+w-30,y+30,23);
+            FillCircle(r,{50,49,98,220},x+w-30,y+30,23);
             Label(r,"★",x+w-30,y+11,27,0,true);
         }
         hits.push_back({x,y,w,h,[this,index](){
@@ -1478,9 +1533,9 @@ namespace ul::menu::ui {
         Label(r,value<0?"N/A":std::to_string(int(value*100+.5f))+"%",x+w/2,y+70,30,0,true);
         const int left=x+46,top=y+115,width=w-92,height=h-166;
         const int track_radius=std::max(1,std::min(width,height)/2-2);
-        r->RenderRoundedRectangleFill({15,24,52,170},left,top,width,height,track_radius);
+        FillShape(r,{15,24,52,170},left,top,width,height,track_radius);
         r->RenderRectangleFill({15,24,52,255},left,top+track_radius,width,height-2*track_radius);
-        r->RenderRoundedRectangle({217,232,255,80},left,top,width,height,track_radius);
+        OutlineShape(r,{217,232,255,80},left,top,width,height,track_radius);
         if(value>=0) {
             const int amount=int(height*std::clamp(value,0.f,1.f));
             if(amount>0){
@@ -1489,10 +1544,10 @@ namespace ul::menu::ui {
                 const int radius=std::min(fw/2-2,amount/2-1);
                 // SDL_gfx can omit the stem at an exact half-width radius.
                 if(radius>1){
-                    r->RenderRoundedRectangleFill(fill,fx,fy,fw,amount,radius);
+                    FillShape(r,fill,fx,fy,fw,amount,radius);
                     if(amount>2*radius)r->RenderRectangleFill(fill,fx,fy+radius,fw,amount-2*radius);
                 }else r->RenderRectangleFill(fill,fx,fy,fw,amount);
-                if(amount>24)r->RenderRoundedRectangle({255,255,255,120},fx+2,fy+2,fw-4,amount-4,std::max(1,radius-2));
+                if(amount>24)OutlineShape(r,{255,255,255,120},fx+2,fy+2,fw-4,amount-4,std::max(1,radius-2));
             }
         }
         Glyph(r,name=="Brightness"?"sun":"volume",x+w/2-22,y+h-44,44);
@@ -1555,7 +1610,7 @@ namespace ul::menu::ui {
                             else {remove("sdmc:/glassnx/titles.tsv.tmp");g_MenuApplication->ShowNotification("Title export failed");}
                         });break;
                     case 7:
-                        row("GlassNX","Version 0.28",[](){ShowAboutDialog();});
+                        row("GlassNX","Version 0.29",[](){ShowAboutDialog();});
                         row("Backend","Based on XorTroll's uLaunch",noop);
                         row("Safe rendering",safe_mode?"Enabled":"Disabled",[this](){ToggleSafeMode();});
                         row("Enhanced GPU glass",enhanced_glass?(quality_render?"Enabled (experimental)":"Inactive in Performance"):"Disabled",[this](){ToggleEnhancedGlass();});
@@ -1724,13 +1779,13 @@ namespace ul::menu::ui {
     void GlassShell::BatteryGlyph(Renderer &r,int x,int y,int size) {
         const auto pct=battery_pct;
         const int width=size*4/5,height=size/2;
-        r->RenderRoundedRectangle({240,245,255,200},x,y+size/4,width,height,5);
+        OutlineShape(r,{240,245,255,200},x,y+size/4,width,height,5);
         r->RenderRectangleFill({240,245,255,200},x+width+2,y+size*3/8,3,size/4);
         const int fill=(width-8)*pct/100;
         if(fill>0){
             const auto color=pct<=15?pu::ui::Color{255,122,138,255}:pu::ui::Color{235,243,255,245};
             const int radius=std::min(4,std::min(fill,height-8)/2-1);
-            if(radius>0)r->RenderRoundedRectangleFill(color,x+4,y+size/4+4,fill,height-8,radius);
+            if(radius>0)FillShape(r,color,x+4,y+size/4+4,fill,height-8,radius);
             else r->RenderRectangleFill(color,x+4,y+size/4+4,fill,height-8);
         }
     }
@@ -1739,7 +1794,7 @@ namespace ul::menu::ui {
             float &out;bool enabled;std::chrono::steady_clock::time_point start;
             ~RenderTimer(){if(enabled)out=std::chrono::duration<float,std::milli>(std::chrono::steady_clock::now()-start).count();}
         } timer{render_cpu_ms,diagnostics,std::chrono::steady_clock::now()};
-        hits.clear();icon_budget=true;material_budget=quality_render?2:1;surface_budget=2;symbol_budget=3;
+        hits.clear();icon_budget=true;material_budget=quality_render?2:1;surface_budget=2;shape_budget=4;symbol_budget=3;
         const bool conservative=Conservative();
         if(conservative!=last_conservative){
             last_conservative=conservative;PrepareTransition();
@@ -1757,7 +1812,7 @@ namespace ul::menu::ui {
         if(gallery.active){RenderGallery(r);return;}
         if(hub_mode){RenderHub(r);return;}
         RoundedArt(r,GetSelectedUserIconTexture(),44,24,76,76,37);
-        r->RenderCircle({228,238,255,135},82,62,39);
+        OutlineCircle(r,{228,238,255,135},82,62,39);
         Label(r,"GlassNX",132,25,45,380);
         const char *contexts[]={"Your space","Game collection","Apps & utilities","Personalize","Quick controls","Activity"};
         Label(r,safe_mode?"SAFE MODE":contexts[static_cast<int>(page)],134,76,27,395);
@@ -1766,9 +1821,9 @@ namespace ul::menu::ui {
         const char *tabs[]={"Home","Library","Apps","Settings"};
         const char *navicons[]={"home","games","apps","settings"};
         const int pill=565+int(nav_position*198);
-        r->RenderRoundedRectangleFill({171,185,241,112},pill,32,190,64,32);
-        r->RenderRoundedRectangle({218,229,255,155},pill,32,190,64,32);
-        r->RenderRoundedRectangleFill({247,249,255,70},pill+25,34,140,3,1);
+        FillShape(r,{171,185,241,112},pill,32,190,64,32);
+        OutlineShape(r,{218,229,255,155},pill,32,190,64,32);
+        FillShape(r,{247,249,255,70},pill+25,34,140,3,1);
         for(int i=0;i<4;++i)Segment(r,565+i*198,32,190,64,navicons[i],tabs[i],false,[this,i](){SetPage(static_cast<Page>(i));});
         Surface(r,1460,25,390,78,35,{33,43,75,80});
         Label(r,clock_text,1480,43,30);
@@ -1779,12 +1834,12 @@ namespace ul::menu::ui {
         hits.push_back({1470,25,380,80,[this](){SetPage(Page::Control);}});
         if(diagnostics){
             char stats[90]={};snprintf(stats,sizeof(stats),"%.1f FPS | %.0f%% late",display_fps,display_late);
-            r->RenderRoundedRectangleFill({16,22,45,215},1420,102,430,45,18);
+            FillShape(r,{16,22,45,215},1420,102,430,45,18);
             Label(r,stats,1435,107,27,400);
         }
 
         if(page==Page::Home) {
-            auto list=List();
+            const auto &list=List();
             focus=std::clamp(focus,0,std::max(0,static_cast<int>(list.size())-1));offset=(focus/5)*5;
             Card(r,70,140,1160,435);
             Card(r,1260,140,590,205);Card(r,1260,365,590,210);
@@ -1793,11 +1848,11 @@ namespace ul::menu::ui {
             hits.push_back({1260,365,590,210,[this](){SetPage(Page::Settings);Section(5);}});
             Label(r,battery_text,1300,214,64);
             const auto pct=battery_pct;
-            r->RenderRoundedRectangleFill({25,32,70,130},1300,302,500,12,6);
+            FillShape(r,{25,32,70,130},1300,302,500,12,6);
             if(pct>0){
                 const auto color=pct<=15?pu::ui::Color{245,131,150,230}:pu::ui::Color{165,224,207,230};
                 const int width=5*pct,radius=std::min(5,width/2-1);
-                if(radius>0)r->RenderRoundedRectangleFill(color,1300,302,width,12,radius);
+                if(radius>0)FillShape(r,color,1300,302,width,12,radius);
                 else r->RenderRectangleFill(color,1300,302,width,12);
             }
             Label(r,temperature<0?"Temp unavailable":std::to_string(temperature)+" C",1530,241,30,275);
@@ -1805,13 +1860,13 @@ namespace ul::menu::ui {
             Label(r,StorageText(),1300,446,45,500);
             if(total_bytes>0&&free_bytes>=0)Label(r,free_bytes<1073741824LL?"Low space":"SD card",1620,405,27,200);
             if(total_bytes>0 && free_bytes>=0) {
-                r->RenderRoundedRectangleFill({32,38,74,100},1300,520,500,17,8);
+                FillShape(r,{32,38,74,100},1300,520,500,17,8);
                 const auto used=std::clamp(1.0-double(free_bytes)/double(total_bytes),0.0,1.0);
                 const int width=int(500*used);
                 if(width>0){
                     const int radius=std::min(7,width/2-1);
                     const auto color=free_bytes<1073741824LL?pu::ui::Color{246,156,141,235}:pu::ui::Color{235,240,255,225};
-                    if(radius>0)r->RenderRoundedRectangleFill(color,1300,520,width,17,radius);
+                    if(radius>0)FillShape(r,color,1300,520,width,17,radius);
                     else r->RenderRectangleFill(color,1300,520,width,17);
                 }
             }
@@ -1841,10 +1896,10 @@ namespace ul::menu::ui {
                 if(wide&&hero_frost&&!Conservative())RoundedArt(r,hero_frost,98,295,660,248,38);
                 Surface(r,98,295,660,248,38,{20,28,52,static_cast<u8>(wide&&hero_frost?132:168)});
                 if(suspended){
-                    r->RenderRoundedRectangleFill({94,156,139,205},122,320,14,14,9);
+                    FillShape(r,{94,156,139,205},122,320,14,14,9);
                     Label(r,"CONTINUE PLAYING",150,310,27,570);
                 }else Label(r,"SELECTED GAME",122,310,27);
-                Label(r,EntryName(e),122,350,45,610);
+                Label(r,DisplayName(idx),122,350,45,610);
                 Label(r,suspended?"Suspended":(e.Is<EntryType::Application>() && std::find(recent.begin(),recent.end(),e.app_info.app_id)!=recent.end()?"Recently played":"Ready to play"),122,410,27,610);
                 Button(r,112,445,250,78,suspended?"Resume":"Play",true,[this,idx](){launch(idx);});
                 if(suspended) {
@@ -1869,14 +1924,14 @@ namespace ul::menu::ui {
             const int pages=int((list.size()+4)/5);
             if(pages>9){
                 const int track=160,thumb=std::max(12,track/pages);
-                r->RenderRoundedRectangleFill({227,235,255,65},880,906,track,6,2);
-                r->RenderRoundedRectangleFill({227,235,255,230},880+(track-thumb)*(offset/5)/(pages-1),906,thumb,6,2);
-            }else for(int i=0;i<pages;++i)r->RenderCircleFill({227,235,255,static_cast<u8>(i==offset/5?230:80)},960-(pages-1)*9+i*18,909,4);
+                FillShape(r,{227,235,255,65},880,906,track,6,2);
+                FillShape(r,{227,235,255,230},880+(track-thumb)*(offset/5)/(pages-1),906,thumb,6,2);
+            }else for(int i=0;i<pages;++i)FillCircle(r,{227,235,255,static_cast<u8>(i==offset/5?230:80)},960-(pages-1)*9+i*18,909,4);
             RenderDock(r);
         } else if(page==Page::Library || page==Page::Apps) {
             const bool games=page==Page::Library;
             const int capacity=games?10:12;
-            auto list=List();focus=std::clamp(focus,0,std::max(0,static_cast<int>(list.size())-1));offset=(focus/capacity)*capacity;
+            const auto &list=List();focus=std::clamp(focus,0,std::max(0,static_cast<int>(list.size())-1));offset=(focus/capacity)*capacity;
             const bool all_entries=games&&filter==4;
             Label(r,all_entries?"Search results":games?"Game Library":"App Library",70,125,64);
             Label(r,all_entries?std::to_string(list.size())+" matches in this folder":games?"Your collection":"Homebrew, media and utilities",72,208,30);
@@ -1934,8 +1989,8 @@ namespace ul::menu::ui {
                         auto it=theme_previews.find(i);
                         if(it==theme_previews.end())it=theme_previews.emplace(i,LoadWallpaper(i,true)).first;
                         RoundedArt(r,it->second?it->second:GetBackgroundTexture(),x+6,321,308,113,22);
-                        if(!it->second&&Tints[i].a)r->RenderRoundedRectangleFill(Tints[i],x+6,321,308,113,22);
-                        if(theme==i)r->RenderRoundedRectangle({233,240,255,255},x+3,318,314,119,24);
+                        if(!it->second&&Tints[i].a)FillShape(r,Tints[i],x+6,321,308,113,22);
+                        if(theme==i)OutlineShape(r,{233,240,255,255},x+3,318,314,119,24);
                         Label(r,Themes[i],x+160,443,27,305,true);
                         hits.push_back({x,315,320,125,[this,i](){SetTheme(i);}});
                     }
@@ -1967,7 +2022,7 @@ namespace ul::menu::ui {
                     int y=245+i*155;Card(r,430,y,1060,130);
                     const auto message=history[total-1-alert_offset-i];
                     const bool battery_alert=message.rfind("Low battery:",0)==0;
-                    r->RenderRoundedRectangleFill(battery_alert?pu::ui::Color{196,108,129,165}:pu::ui::Color{124,153,219,125},454,y+25,64,64,20);
+                    FillShape(r,battery_alert?pu::ui::Color{196,108,129,165}:pu::ui::Color{124,153,219,125},454,y+25,64,64,20);
                     Glyph(r,battery_alert?"battery":"bell",465,y+35,42);
                     Label(r,battery_alert?"Battery":"GlassNX",545,y+12,27);
                     Label(r,message,545,y+53,37,900);
@@ -1990,7 +2045,7 @@ namespace ul::menu::ui {
                     const auto accent=i==2?pu::ui::Color{91,174,242,225}:i==3?pu::ui::Color{128,145,242,225}:pu::ui::Color{170,138,228,225};
                     const int ix=c.x+c.w/2-46,iy=c.y+19;
                     Surface(r,ix,iy,92,92,30,on?accent:pu::ui::Color{45,58,99,150},focus==static_cast<int>(i));
-                    if(on)r->RenderCircleFill({225,250,239,235},ix+80,iy+12,6);
+                    if(on)FillCircle(r,{225,250,239,235},ix+80,iy+12,6);
                     Glyph(r,icons[i-2],c.x+c.w/2-26,c.y+39,52);
                     Label(r,c.label,c.x+c.w/2,c.y+117,27,c.w-14,true);
                     if(!c.detail.empty())Label(r,c.detail,c.x+c.w/2,c.y+148,27,c.w-14,true);
@@ -2006,13 +2061,13 @@ namespace ul::menu::ui {
                     if(focus==static_cast<int>(i))Hint(r,c.x+1010,c.y+5,290,"LRD","Adjust");
                     const int x=c.x+750,y=c.y+42,w=530;
                     const float value=(i==0?glass:blur)/100.f;
-                    r->RenderRoundedRectangleFill({30,38,75,110},x,y,w,12,6);
-                    if(value>0)r->RenderRoundedRectangleFill({236,238,255,240},x,y,int(w*value),12,6);
-                    r->RenderCircleFill({255,255,255,255},x+int(w*value),y+6,17);
+                    FillShape(r,{30,38,75,110},x,y,w,12,6);
+                    if(value>0)FillShape(r,{236,238,255,240},x,y,int(w*value),12,6);
+                    FillCircle(r,{255,255,255,255},x+int(w*value),y+6,17);
                 }
                 if(settings && setting_section==0 && i==2) {
-                    r->RenderRoundedRectangleFill(motion?pu::ui::Color{99,161,238,255}:pu::ui::Color{70,77,120,255},c.x+c.w-180,c.y+22,125,48,24);
-                    r->RenderCircleFill({255,255,255,255},c.x+c.w-(motion?81:156),c.y+46,21);
+                    FillShape(r,motion?pu::ui::Color{99,161,238,255}:pu::ui::Color{70,77,120,255},c.x+c.w-180,c.y+22,125,48,24);
+                    FillCircle(r,{255,255,255,255},c.x+c.w-(motion?81:156),c.y+46,21);
                 }
                 hits.push_back({c.x,c.y,c.w,c.h,[this,i,action=c.action](){focus=static_cast<int>(i);action();}});
             }
