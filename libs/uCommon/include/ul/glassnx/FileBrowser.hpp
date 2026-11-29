@@ -7,6 +7,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <vector>
+#include <utility>
 
 namespace ul::glassnx {
     inline constexpr const char *SdRoot="sdmc:/";
@@ -48,6 +49,15 @@ namespace ul::glassnx {
         bool truncated=false;
         int error=0;
     };
+    // Horizon SD volumes are FAT/exFAT, not symlink-capable. On host use
+    // lstat to reject symlinks rather than traversing them.
+    inline int FileStatus(const std::string &path,struct stat &st){
+        #ifdef __SWITCH__
+        return stat(path.c_str(),&st);
+        #else
+        return lstat(path.c_str(),&st);
+        #endif
+    }
     inline DirectorySnapshot ScanDirectory(const std::string &path){
         DirectorySnapshot out;
         auto *dir=opendir(path.c_str());
@@ -69,7 +79,7 @@ namespace ul::glassnx {
             {
                 struct stat st{};
                 const auto child=path+(path.back()=='/'?"":"/")+name;
-                if(lstat(child.c_str(),&st)==0){
+                if(FileStatus(child,st)==0){
                     item.directory=S_ISDIR(st.st_mode);
                     item.regular=S_ISREG(st.st_mode);
                 }
