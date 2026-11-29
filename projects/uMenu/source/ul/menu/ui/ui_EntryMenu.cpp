@@ -593,6 +593,7 @@ namespace ul::menu::ui {
 
         this->cur_entries.clear();
         this->cur_entries = LoadEntries(this->cur_path);
+        ++this->glass_entries_revision;
         this->OrganizeEntries();
         this->ComputeSizes(g_EntryHeightCount);
     
@@ -668,6 +669,7 @@ namespace ul::menu::ui {
         }
 
         std::swap(this->cur_entries, tmp_entries);
+        ++this->glass_entries_revision;
         tmp_entries.clear();
 
         this->ComputeSizes(g_EntryHeightCount);
