@@ -187,8 +187,8 @@ namespace ul::menu::ui {
         void Shape(Renderer &r,pu::ui::Color color,int x,int y,int w,int h,int radius,bool outline);
         void FillShape(Renderer &r,pu::ui::Color c,int x,int y,int w,int h,int radius){Shape(r,c,x,y,w,h,radius,false);}
         void OutlineShape(Renderer &r,pu::ui::Color c,int x,int y,int w,int h,int radius){Shape(r,c,x,y,w,h,radius,true);}
-        void FillCircle(Renderer &r,pu::ui::Color c,int x,int y,int radius){Shape(r,c,x-radius,y-radius,2*radius,2*radius,radius,false);}
-        void OutlineCircle(Renderer &r,pu::ui::Color c,int x,int y,int radius){Shape(r,c,x-radius,y-radius,2*radius,2*radius,radius,true);}
+        void FillCircle(Renderer &r,pu::ui::Color c,int x,int y,int radius){if(radius<=0)return;if(quality_render||Conservative())r->RenderCircleFill(c,x,y,radius);else Shape(r,c,x-radius,y-radius,2*radius,2*radius,radius,false);}
+        void OutlineCircle(Renderer &r,pu::ui::Color c,int x,int y,int radius){if(radius<=0)return;if(quality_render||Conservative())r->RenderCircle(c,x,y,radius);else Shape(r,c,x-radius,y-radius,2*radius,2*radius,radius,true);}
         std::vector<Choice> Choices();
         void SetPage(Page p);
         void Activate();
