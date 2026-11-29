@@ -39,7 +39,6 @@ namespace ul::menu::ui {
                 default:return "System shortcut";
             }
         }
-        std::string Battery() {return std::to_string(os::GetBatteryLevel())+"%";}
         std::string Clock() {
             const auto t=os::GetCurrentTime(); char b[16]={};
             snprintf(b,sizeof(b),"%02d:%02d",int(t.h),int(t.min)); return b;
@@ -50,10 +49,11 @@ namespace ul::menu::ui {
         if(auto fp=fopen("sdmc:/glassnx/safe-mode","rb")){safe_mode=true;fclose(fp);}
         if(auto fp=fopen("sdmc:/glassnx/enhanced-glass","rb")){enhanced_glass=true;fclose(fp);}
         hide_lockscreen_previews=ul::glassnx::HideLockscreenPreviews();
+        if(auto fp=fopen("sdmc:/glassnx/quality-render","rb")){quality_render=true;fclose(fp);}
         last_conservative=Conservative();}
 
     bool GlassShell::Conservative() const {return safe_mode||g_GlobalSettings.IsSuspended();}
-    void GlassShell::ClearMaterials(){materials.clear();material_bytes=0;}
+    void GlassShell::ClearMaterials(){materials.clear();material_bytes=0;surface_cache.clear();}
     void GlassShell::PrepareTransition(){
         CloseHub();CloseGallery();keyboard_open=false;keyboard_draft.clear();close_sheet=false;dock_focus=-1;
         liquid_glass.Release();ClearMaterials();texts.clear();custom_icons.clear();banner.reset();hero_frost.reset();banner_checked=false;
@@ -71,6 +71,14 @@ namespace ul::menu::ui {
             fclose(fp);enhanced_glass=true;
         }
         PrepareTransition();
+    }
+    void GlassShell::ToggleRenderProfile(){
+        const char *path="sdmc:/glassnx/quality-render";
+        if(quality_render){if(remove(path)!=0){g_MenuApplication->ShowNotification("Could not save rendering profile");return;}}
+        else {auto fp=fopen(path,"wb");if(!fp){g_MenuApplication->ShowNotification("Could not save rendering profile");return;}if(fclose(fp)!=0){g_MenuApplication->ShowNotification("Could not save rendering profile");return;}}
+        quality_render=!quality_render;
+        PrepareTransition();frame_tick={};display_fps=display_max=0;
+        g_MenuApplication->ShowNotification(quality_render?"Quality rendering selected":"Performance rendering selected");
     }
     void GlassShell::ToggleSafeMode(){
         if(safe_mode){
@@ -100,7 +108,7 @@ namespace ul::menu::ui {
         const int p=static_cast<int>(page);
         const float target=p<4?float(p):float(std::clamp(static_cast<int>(previous),0,3));
         if(animated_focus!=focus){animated_focus=focus;focus_lift=0;focus_velocity=0;}
-        if(!motion||Conservative()){nav_position=target;nav_velocity=0;focus_lift=0;focus_velocity=0;dock_lift.fill(0);dock_velocity.fill(0);return;}
+        if(!motion||Conservative()||!quality_render){nav_position=target;nav_velocity=0;focus_lift=0;focus_velocity=0;dock_lift.fill(0);dock_velocity.fill(0);return;}
         for(int i=0;i<5;i++)dock_lift[i]=std::clamp(StepSpring(dock_lift[i],dock_velocity[i],page==Page::Home&&dock_focus==i?1.f:0.f,dt),0.f,1.f);
         nav_position=StepSpring(nav_position,nav_velocity,target,dt);
         focus_lift=StepSpring(focus_lift,focus_velocity,1.f,dt);
@@ -455,10 +463,10 @@ namespace ul::menu::ui {
     void GlassShell::RenderHub(Renderer &r){
         hits.clear();
         r->RenderRectangleFill({11,19,42,145},0,0,1920,1080);
-        ul::glassnx::DrawSurface(r,95,80,1730,920,48,{23,34,61,232});
+        Surface(r,95,80,1730,920,48,{23,34,61,232});
         const auto row=[&](int i,const std::string &label,const std::string &detail){
             const int x=1070,y=235+i*132,w=695,h=110;
-            ul::glassnx::DrawSurface(r,x,y,w,h,26,hub_focus==i?pu::ui::Color{79,117,175,235}:pu::ui::Color{43,58,91,210},hub_focus==i);
+            Surface(r,x,y,w,h,26,hub_focus==i?pu::ui::Color{79,117,175,235}:pu::ui::Color{43,58,91,210},hub_focus==i);
             Label(r,label,x+28,y+12,37,w-60);
             Label(r,detail,x+28,y+61,27,w-60);
             hits.push_back({x,y,w,h,[this,i](){hub_focus=i;HubAction(i);}});
@@ -511,7 +519,7 @@ namespace ul::menu::ui {
         auto icon=CustomIcon(hub_id);
         if(!icon)icon=entries->GlassIcon(static_cast<u32>(idx),icon_budget);
         if(!icon)icon=GetDefaultApplicationIconTexture();
-        ul::glassnx::DrawSurface(r,155,235,855,360,36,{39,52,86,180});
+        Surface(r,155,235,855,360,36,{39,52,86,180});
         if(wide)RoundedArt(r,wide,165,245,835,340,28);
         else if(icon)RoundedArt(r,icon,412,250,340,340,48);
         Label(r,EntryName(e),155,635,45,855);
@@ -617,7 +625,7 @@ namespace ul::menu::ui {
             for(size_t i=0;i<frame_bins.size();++i){cumulative+=frame_bins[i];if(cumulative>=rank){display_p95=float(i+1);break;}}
             frame_count=frame_late=0;frame_bins.fill(0);frame_max=0;frame_window=now;
             if(last_diag_log.time_since_epoch().count()==0||now-last_diag_log>=std::chrono::seconds(10)){
-                UL_LOG_INFO("GlassNX frame sample: page=%d fps=%.1f max_interval_ms=%.1f p95_ms_upper=%.1f late_pct=%.1f material_bytes=%lu conservative=%d",int(page),double(display_fps),double(display_max),double(display_p95),double(display_late),static_cast<unsigned long>(material_bytes),int(Conservative()));
+                UL_LOG_INFO("GlassNX frame sample: page=%d fps=%.1f max_interval_ms=%.1f p95_ms_upper=%.1f late_pct=%.1f material_bytes=%lu conservative=%d quality=%d",int(page),double(display_fps),double(display_max),double(display_p95),double(display_late),static_cast<unsigned long>(material_bytes),int(Conservative()),int(quality_render));
                 last_diag_log=now;
             }
         }
@@ -719,12 +727,12 @@ namespace ul::menu::ui {
         hits.clear();
         r->RenderRectangleFill({9,16,38,155},0,0,1920,1080);
         // Legible under all four wallpapers, independent of experimental GPU targets.
-        ul::glassnx::DrawSurface(r,135,175,1650,805,48,{19,30,56,235});
+        Surface(r,135,175,1650,805,48,{19,30,56,235});
         Glyph(r,"search",178,209,42);Label(r,page==Page::Home||filter==4?"Search games & apps":"Search your library",238,201,45,950);
         Button(r,1180,192,235,74,keyboard_symbols?"ABC":"Symbols",false,[this](){keyboard_symbols=!keyboard_symbols;});
         Hint(r,1490,209,245,"B","Cancel");
         hits.push_back({1450,188,300,84,[this](){FinishKeyboard(false);}});
-        ul::glassnx::DrawSurface(r,175,278,1570,105,32,{13,23,48,200});
+        Surface(r,175,278,1570,105,32,{13,23,48,200});
         Label(r,keyboard_draft.empty()?"Type a game or app name":keyboard_draft+" |",205,309,37,1370);
         Label(r,std::to_string(keyboard_draft.size())+"/127",1605,320,27,115,true);
         for(int i=0;i<45;i++){
@@ -774,13 +782,13 @@ namespace ul::menu::ui {
         hits.clear();
         r->RenderRectangleFill({7,12,30,128},0,0,1920,1080);
         // A suspended game uses conservative rendering: no GPU targets or capture.
-        ul::glassnx::DrawSurface(r,460,250,1000,565,60,{35,47,81,207});
+        Surface(r,460,250,1000,565,60,{35,47,81,207});
         r->RenderCircleFill({202,106,135,220},960,355,58);
         Glyph(r,"power",930,325,60);
         Label(r,"Close game?",960,440,64,850,true);
         Label(r,"Any unsaved progress will be lost.",960,535,37,900,true);
         Button(r,520,650,420,95,"Keep playing",close_focus==0,[this](){FinishCloseSheet(false);});
-        ul::glassnx::DrawSurface(r,980,650,420,95,40,{166,66,100,static_cast<u8>(close_focus==1?240:180)},close_focus==1);
+        Surface(r,980,650,420,95,40,{166,66,100,static_cast<u8>(close_focus==1?240:180)},close_focus==1);
         Label(r,"Close game",1190,677,37,390,true);
         hits.push_back({980,650,420,95,[this](){FinishCloseSheet(true);}});
         Hint(r,650,762,210,"B","Cancel");Hint(r,880,762,430,"A","Confirm selection");
@@ -805,22 +813,22 @@ namespace ul::menu::ui {
     void GlassShell::RenderDock(Renderer &r){
         // Shared lens with icon-first shortcuts, a restrained raised selection,
         // and a detached silhouette. No additional full-screen render target.
-        r->RenderRoundedRectangleFill({10,16,39,75},368,925,1184,134,58);
+        if(quality_render&&!Conservative())r->RenderRoundedRectangleFill({10,16,39,75},368,925,1184,134,58);
         Card(r,370,920,1180,132);
         // A second subtle edge, not another opaque card over the material.
-        r->RenderRoundedRectangle({238,248,255,95},374,924,1172,124,50);
+        if(quality_render&&!Conservative())r->RenderRoundedRectangle({238,248,255,95},374,924,1172,124,50);
         r->RenderRoundedRectangleFill({241,246,255,60},420,925,1080,3,1);
         const char *icons[]={"bell","sun",DockShortcutIcons[dock_shortcut],"settings","power"};
         const char *names[]={"Alerts","Control",DockShortcutNames[dock_shortcut],"Settings","Power"};
         for(int i=0;i<5;i++){
             const int x=390+i*230;
-            if(dock_focus==i)ul::glassnx::DrawSurface(r,x+12,934,196,108,42,{146,170,230,130},true);
+            if(dock_focus==i)Surface(r,x+12,934,196,108,42,{146,170,230,130},true);
             const bool selected=dock_focus==i;
-            const float lift=motion&&!Conservative()?dock_lift[i]:(selected?1.f:0.f);
+            const float lift=quality_render&&motion&&!Conservative()?dock_lift[i]:(selected?1.f:0.f);
             const int side=68+int(22*lift),ix=x+110-side/2,iy=932-int(15*lift);
             if(auto tile=SystemSymbol(icons[i],true))Picture(r,tile,ix,iy,side,side);
             else {
-                ul::glassnx::DrawSurface(r,ix,iy,side,side,20,{100,135,198,172},selected);
+                Surface(r,ix,iy,side,side,20,{100,135,198,172},selected);
                 const int glyph=side/2;
                 Glyph(r,icons[i],ix+(side-glyph)/2,iy+(side-glyph)/2,glyph);
             }
@@ -830,7 +838,7 @@ namespace ul::menu::ui {
         }
         const auto alerts=g_MenuApplication->GetNotificationHistory().size();
         if(alerts){
-            const float lift=motion&&!Conservative()?dock_lift[0]:(dock_focus==0?1.f:0.f);
+            const float lift=quality_render&&motion&&!Conservative()?dock_lift[0]:(dock_focus==0?1.f:0.f);
             const int bx=500+(68+int(22*lift))/2-2,by=937-int(15*lift);
             r->RenderCircleFill({147,101,162,255},bx,by,18);
             Label(r,alerts>9?"9+":std::to_string(alerts),bx,by-15,27,0,true);
@@ -994,7 +1002,7 @@ namespace ul::menu::ui {
     }
     pu::sdl2::TextureHandle::Ref GlassShell::Material(int x,int y,int w,int h,bool selected) {
         if(Conservative())return {};
-        const bool gpu=enhanced_glass&&liquid_glass.IsReady();
+        const bool gpu=quality_render&&enhanced_glass&&liquid_glass.IsReady();
         const auto key=std::to_string(gpu?0:x)+"/"+std::to_string(gpu?0:y)+"/"+std::to_string(w)+"/"+std::to_string(h)+"/"+std::to_string(theme)+"/"+std::to_string(glass)+"/"+std::to_string(blur)+"/"+std::to_string(selected)+"/"+std::to_string(gpu);
         auto it=materials.find(key);if(it!=materials.end())return it->second;
         // Cache at half logical resolution; the GPU composites the translucent
@@ -1027,7 +1035,7 @@ namespace ul::menu::ui {
             const float light=std::max(0.f,1.f-std::abs(d+2.5f)/3.f);
             const float u=float(px)/tw;
             const float angle=.20f+.80f*(1-v)*(1-v);
-            const float lower=std::max(0.f,(v-.70f)/.30f)*(0.27f+0.75f*u);
+            const float lower=std::max(0.f,(v-.70f)/.30f)*(0.28f+0.75f*u);
             const float edge_shadow=std::max(0.f,1.f-std::abs(d+2.f)/3.f)*lower;
             const float reflection=std::max(0.f,1.f-std::abs(float(px)/tw+v*.55f-.4f)/.23f);
             const float shine=(1.f-v)*.052f+reflection*.095f+rim*(selected?.78f:.61f)*angle+light*.065f+rim*lower*.20f;
@@ -1062,21 +1070,65 @@ namespace ul::menu::ui {
         auto tex=SDL_CreateTexture(pu::ui::render::GetMainRenderer(),SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,tw,th);
         if(!tex)return {};
         if(SDL_UpdateTexture(tex,nullptr,rgba.data(),tw*4)!=0 || SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_BLEND)!=0) {SDL_DestroyTexture(tex);return {};}
+        SDL_SetTextureScaleMode(tex,SDL_ScaleModeLinear);
         material_bytes+=bytes;
         auto handle=pu::sdl2::TextureHandle::New(tex);materials.emplace(key,handle);return handle;
     }
+    // Small pre-rasterized translucent panels; a cache hit is one texture copy.
+    // Performance mode avoids repeated SDL_gfx rounded fill/outline passes.
+    void GlassShell::Surface(Renderer &r,int x,int y,int w,int h,int radius,pu::ui::Color tint,bool selected){
+        if(w<=0||h<=0)return;
+        if(quality_render&&!Conservative()){ul::glassnx::DrawSurface(r,x,y,w,h,radius,tint,selected);return;}
+        const auto key=std::to_string(w)+"/"+std::to_string(h)+"/"+std::to_string(radius)+"/"+std::to_string(tint.r)+"/"+std::to_string(tint.g)+"/"+std::to_string(tint.b)+"/"+std::to_string(tint.a)+"/"+std::to_string(selected);
+        auto it=surface_cache.find(key);
+        if(it!=surface_cache.end()){Picture(r,it->second,x,y,w,h);return;}
+        if(!Conservative()&&surface_budget&&surface_cache.size()<48){
+            --surface_budget;
+            const int tw=(w+3)/4,th=(h+3)/4;
+            const float rad=std::max(1.f,std::min(radius/4.f,std::min(tw,th)*.5f-.5f));
+            std::vector<u8> pixels(size_t(tw)*th*4);
+            for(int yy=0;yy<th;++yy)for(int xx=0;xx<tw;++xx){
+                const float qx=std::abs(xx+.5f-tw*.5f)-(tw*.5f-rad);
+                const float qy=std::abs(yy+.5f-th*.5f)-(th*.5f-rad);
+                const float ox=std::max(0.f,qx),oy=std::max(0.f,qy);
+                const float d=std::sqrt(ox*ox+oy*oy)+std::min(0.f,std::max(qx,qy))-rad;
+                const float coverage=std::clamp(.5f-d,0.f,1.f);
+                const float edge=std::clamp(1.25f-std::abs(d+.4f),0.f,1.f)*(selected?.78f:.40f);
+                const float shine=edge+.04f*(1.f-float(yy)/th);
+                const auto p=(size_t(yy)*tw+xx)*4;
+                pixels[p]=static_cast<u8>(tint.r+(255-tint.r)*shine);
+                pixels[p+1]=static_cast<u8>(tint.g+(255-tint.g)*shine);
+                pixels[p+2]=static_cast<u8>(tint.b+(255-tint.b)*shine);
+                pixels[p+3]=static_cast<u8>(coverage*(tint.a+(255-tint.a)*edge));
+            }
+            auto tex=SDL_CreateTexture(pu::ui::render::GetMainRenderer(),SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,tw,th);
+            if(tex){
+                if(SDL_UpdateTexture(tex,nullptr,pixels.data(),tw*4)==0&&SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_BLEND)==0){
+                    SDL_SetTextureScaleMode(tex,SDL_ScaleModeLinear);
+                    auto handle=pu::sdl2::TextureHandle::New(tex);surface_cache.emplace(key,handle);
+                    Picture(r,handle,x,y,w,h);return;
+                }
+                SDL_DestroyTexture(tex);
+            }
+        }
+        // Bounded fallback, also safe while a game is suspended.
+        r->RenderRoundedRectangleFill(tint,x,y,w,h,std::max(1,std::min(radius,std::min(w,h)/2-1)));
+        if(selected)r->RenderRoundedRectangle({237,243,255,210},x,y,w,h,std::max(1,std::min(radius,std::min(w,h)/2-1)));
+    }
     void GlassShell::Card(Renderer &r,int x,int y,int w,int h,bool selected) {
-        const int radius=std::min(50,std::min(w,h)/2);
-        r->RenderRoundedRectangleFill({29,25,66,18},x-4,y+12,w+8,h,radius+4);
-        r->RenderRoundedRectangleFill({18,18,47,32},x,y+5,w,h,radius);
-        if(enhanced_glass&&!Conservative())liquid_glass.Draw(pu::ui::render::GetMainRenderer(),x,y,w,h);
+        const int radius=std::min(50,std::min(w,h)/2-1);
+        if(quality_render&&!Conservative()){
+            r->RenderRoundedRectangleFill({29,25,66,18},x-4,y+12,w+8,h,radius+4);
+            r->RenderRoundedRectangleFill({18,18,47,32},x,y+5,w,h,radius);
+        }
+        if(quality_render&&enhanced_glass&&!Conservative())liquid_glass.Draw(pu::ui::render::GetMainRenderer(),x,y,w,h);
         const auto tex=Material(x,y,w,h,selected);
         if(tex)Picture(r,tex,x,y,w,h);
         else {
             const auto c=GlassColors[theme];
-            ul::glassnx::DrawSurface(r,x,y,w,h,radius,{c.r,c.g,c.b,125},selected);
+            Surface(r,x,y,w,h,radius,{c.r,c.g,c.b,125},selected);
         }
-        if(selected) {
+        if(selected&&quality_render&&!Conservative()) {
             r->RenderRoundedRectangle({178,203,255,130},x-3,y-3,w+6,h+6,radius+3);
             r->RenderRoundedRectangle({237,243,255,205},x,y,w,h,radius);
         }
@@ -1169,7 +1221,7 @@ namespace ul::menu::ui {
         if(!action.empty()&&w>used+8)Label(r,action,x+used+6,y+3,27,w-used-6);
     }
     void GlassShell::Button(Renderer &r,int x,int y,int w,int h,const std::string &s,bool selected,std::function<void()> cb) {
-        ul::glassnx::DrawSurface(r,x,y,w,h,h/2,selected?pu::ui::Color{151,171,234,150}:pu::ui::Color{29,32,79,62},selected);
+        Surface(r,x,y,w,h,h/2,selected?pu::ui::Color{151,171,234,150}:pu::ui::Color{29,32,79,62},selected);
         if(s.size()>3 && s[1]==' ' && s[2]==' ' && std::string("ABXYLR+-").find(s[0])!=std::string::npos)
             Hint(r,x+20,y+(h-38)/2,w-40,s.substr(0,1),s.substr(3));
         else Label(r,s,x+w/2,y+(h-37)/2,30,w-24,true);
@@ -1265,7 +1317,7 @@ namespace ul::menu::ui {
         }
         for(int i=0;i<32;i++){inds[i*3]=0;inds[i*3+1]=1+i;inds[i*3+2]=1+(i+1)%32;}
         auto rr=pu::ui::render::GetMainRenderer();
-        if(!Conservative()&&geometry_supported){
+        if(quality_render&&!Conservative()&&geometry_supported){
             if(SDL_RenderGeometry(rr,t->Get(),vertices,33,inds,96)==0)return;
             geometry_supported=false;UL_LOG_WARN("GlassNX: rounded geometry unavailable; using compatibility path");
         }
@@ -1282,7 +1334,7 @@ namespace ul::menu::ui {
             SDL_Rect dst{x+inset,y+y0,w-2*inset,y1-y0};
             SDL_RenderCopy(rr,t->Get(),&src,&dst);
         };
-        const int step=std::max(1,corner/(Conservative()?5:10));
+        const int step=quality_render&&!Conservative()?std::max(1,corner/10):std::max(1,(corner+1)/2);
         for(int a=0;a<corner;a+=step) {
             const int b=std::min(a+step,corner);
             const float dy=corner-(a+b)*.5f;
@@ -1310,15 +1362,15 @@ namespace ul::menu::ui {
         if(!icon&&!system_glyph)icon=entries->GlassIcon(index,icon_budget);
         if(!icon && e.Is<EntryType::Application>()) icon=GetDefaultApplicationIconTexture();
         const int base_side=std::min(w-20,h-54);
-        const int lift=selected&&motion&&!Conservative()?int(5*focus_lift):0;
+        const int lift=selected&&quality_render&&motion&&!Conservative()?int(5*focus_lift):0;
         const int side=base_side+lift*2;
         const int ix=x+(w-side)/2,iy=y+5-lift;
         const int rounding=std::max(20,side/6);
-        r->RenderRoundedRectangleFill({15,20,45,65},ix,iy+5,side,side,rounding);
+        if(quality_render&&!Conservative())r->RenderRoundedRectangleFill({15,20,45,65},ix,iy+5,side,side,rounding);
         if(system_glyph){
             if(auto t=SystemSymbol(system_glyph,true))Picture(r,t,ix,iy,side,side);
             else {
-            ul::glassnx::DrawSurface(r,ix,iy,side,side,rounding,{accent.r,accent.g,accent.b,180},selected);
+            Surface(r,ix,iy,side,side,rounding,{accent.r,accent.g,accent.b,180},selected);
             r->RenderRoundedRectangleFill({229,239,255,32},ix+9,iy+9,side-18,side-18,rounding-4);
             r->RenderCircleFill({22,35,72,70},ix+side/2,iy+side/2,side*33/100);
             r->RenderCircle({232,244,255,90},ix+side/2,iy+side/2,side*33/100);
@@ -1350,6 +1402,14 @@ namespace ul::menu::ui {
         const auto rc=wifi?setsysSetWirelessLanEnableFlag(next):setsysSetBluetoothEnableFlag(next);
         if(R_SUCCEEDED(rc)) {value=next;g_MenuApplication->ShowNotification(std::string(wifi?"Wi-Fi ":"Bluetooth ")+(next?"enabled":"disabled"));}
         else g_MenuApplication->ShowNotification("Unable to change system setting");
+    }
+    void GlassShell::ReadStatus(){
+        const auto now=std::chrono::steady_clock::now();
+        if(now<next_status)return;
+        next_status=now+std::chrono::seconds(1);
+        battery_pct=std::clamp(int(os::GetBatteryLevel()),0,100);
+        battery_text=std::to_string(battery_pct)+"%";clock_text=Clock();
+        g_MenuApplication->CheckBatteryNotification(battery_pct,os::IsConsoleCharging());
     }
     void GlassShell::ReadMetrics() {
         const auto now=std::chrono::steady_clock::now();
@@ -1454,7 +1514,8 @@ namespace ul::menu::ui {
                         row("Controllers","Connect, update or remap",[](){ShowController();});
                         row("Touchscreen","Tap items to navigate",noop);
                         row("Controller navigation","L/R pages, ZL/ZR Control Center",noop);
-                        row("Dock center shortcut",std::string(DockShortcutNames[dock_shortcut])+"  ·  A to change",[this](){CycleDockShortcut();});break;
+                        row("Dock center shortcut",std::string(DockShortcutNames[dock_shortcut])+"  ·  A to change",[this](){CycleDockShortcut();});
+                        row("Rendering profile",quality_render?"Quality (effects enabled)":"Performance (recommended)",[this](){ToggleRenderProfile();});break;
                     case 3:
                         row("Wi-Fi",g_GlobalSettings.wireless_lan_enabled?"On":"Off",[this](){ToggleRadio(true);});
                         row("Bluetooth",g_GlobalSettings.bluetooth_enabled?"On":"Off",[this](){ToggleRadio(false);});
@@ -1493,10 +1554,10 @@ namespace ul::menu::ui {
                             else {remove("sdmc:/glassnx/titles.tsv.tmp");g_MenuApplication->ShowNotification("Title export failed");}
                         });break;
                     case 7:
-                        row("GlassNX","Version 0.27",[](){ShowAboutDialog();});
+                        row("GlassNX","Version 0.28",[](){ShowAboutDialog();});
                         row("Backend","Based on XorTroll's uLaunch",noop);
                         row("Safe rendering",safe_mode?"Enabled":"Disabled",[this](){ToggleSafeMode();});
-                        row("Enhanced GPU glass",enhanced_glass?"Enabled (experimental)":"Disabled",[this](){ToggleEnhancedGlass();});
+                        row("Enhanced GPU glass",enhanced_glass?(quality_render?"Enabled (experimental)":"Inactive in Performance"):"Disabled",[this](){ToggleEnhancedGlass();});
                         row("Performance overlay",diagnostics?"Enabled":"Disabled",[this](){diagnostics=!diagnostics;frame_tick={};display_fps=display_max=0;});
                         row("Recovery","Legacy interface",legacy);break;
                 }
@@ -1660,7 +1721,7 @@ namespace ul::menu::ui {
         SDL_SetRenderDrawBlendMode(rr,old);
     }
     void GlassShell::BatteryGlyph(Renderer &r,int x,int y,int size) {
-        const auto pct=std::clamp(int(os::GetBatteryLevel()),0,100);
+        const auto pct=battery_pct;
         const int width=size*4/5,height=size/2;
         r->RenderRoundedRectangle({240,245,255,200},x,y+size/4,width,height,5);
         r->RenderRectangleFill({240,245,255,200},x+width+2,y+size*3/8,3,size/4);
@@ -1673,15 +1734,15 @@ namespace ul::menu::ui {
         }
     }
     void GlassShell::OnRender(Renderer &r,const s32,const s32) {
-        hits.clear();icon_budget=true;material_budget=2;symbol_budget=3;
+        hits.clear();icon_budget=true;material_budget=quality_render?2:1;surface_budget=2;symbol_budget=3;
         const bool conservative=Conservative();
         if(conservative!=last_conservative){
             last_conservative=conservative;PrepareTransition();
             if(!conservative)next_metrics={};
         }
-        UpdateMotion();FrameDiagnostics();
+        UpdateMotion();FrameDiagnostics();ReadStatus();
         if(page!=Page::Settings||setting_section!=0)theme_previews.clear();
-        if(enhanced_glass&&!Conservative()) {
+        if(quality_render&&enhanced_glass&&!Conservative()) {
             const auto wallpaper=ActiveWallpaper();const auto tint=WallpaperTint();
             liquid_glass.Prepare(pu::ui::render::GetMainRenderer(),wallpaper?wallpaper->Get():nullptr,blur,{tint.r,tint.g,tint.b,tint.a});
         } else if(liquid_glass.IsReady())liquid_glass.Release();
@@ -1704,11 +1765,11 @@ namespace ul::menu::ui {
         r->RenderRoundedRectangle({218,229,255,155},pill,32,190,64,32);
         r->RenderRoundedRectangleFill({247,249,255,70},pill+25,34,140,3,1);
         for(int i=0;i<4;++i)Segment(r,565+i*198,32,190,64,navicons[i],tabs[i],false,[this,i](){SetPage(static_cast<Page>(i));});
-        ul::glassnx::DrawSurface(r,1460,25,390,78,35,{33,43,75,80});
-        Label(r,Clock(),1480,43,30);
+        Surface(r,1460,25,390,78,35,{33,43,75,80});
+        Label(r,clock_text,1480,43,30);
         if(g_GlobalSettings.wireless_lan_enabled)Glyph(r,"wifi",1600,40,34);
         else Label(r,"Offline",1580,43,27);
-        Label(r,Battery(),1690,43,30);
+        Label(r,battery_text,1690,43,30);
         BatteryGlyph(r,1805,40,38);
         hits.push_back({1470,25,380,80,[this](){SetPage(Page::Control);}});
         if(diagnostics){
@@ -1725,8 +1786,8 @@ namespace ul::menu::ui {
             Glyph(r,"battery",1298,167,32);Label(r,"Device glance",1345,166,30);
             hits.push_back({1260,140,590,205,[this](){SetPage(Page::Control);}});
             hits.push_back({1260,365,590,210,[this](){SetPage(Page::Settings);Section(5);}});
-            Label(r,Battery(),1300,214,64);
-            const auto pct=std::clamp(int(os::GetBatteryLevel()),0,100);
+            Label(r,battery_text,1300,214,64);
+            const auto pct=battery_pct;
             r->RenderRoundedRectangleFill({25,32,70,130},1300,302,500,12,6);
             if(pct>0){
                 const auto color=pct<=15?pu::ui::Color{245,131,150,230}:pu::ui::Color{165,224,207,230};
@@ -1773,7 +1834,7 @@ namespace ul::menu::ui {
                     RoundedArt(r,icon,805,165,390,390,58);
                 }
                 if(wide&&hero_frost&&!Conservative())RoundedArt(r,hero_frost,98,295,660,248,38);
-                ul::glassnx::DrawSurface(r,98,295,660,248,38,{20,28,52,static_cast<u8>(wide&&hero_frost?132:168)});
+                Surface(r,98,295,660,248,38,{20,28,52,static_cast<u8>(wide&&hero_frost?132:168)});
                 if(suspended){
                     r->RenderRoundedRectangleFill({94,156,139,205},122,320,14,14,9);
                     Label(r,"CONTINUE PLAYING",150,310,27,570);
@@ -1782,7 +1843,7 @@ namespace ul::menu::ui {
                 Label(r,suspended?"Suspended":(e.Is<EntryType::Application>() && std::find(recent.begin(),recent.end(),e.app_info.app_id)!=recent.end()?"Recently played":"Ready to play"),122,410,27,610);
                 Button(r,112,445,250,78,suspended?"Resume":"Play",true,[this,idx](){launch(idx);});
                 if(suspended) {
-                    ul::glassnx::DrawSurface(r,380,445,300,78,38,{144,62,96,180});
+                    Surface(r,380,445,300,78,38,{144,62,96,180});
                     Hint(r,400,465,260,"X","Close game");
                     hits.push_back({380,445,300,78,[this](){OpenCloseSheet();}});
                 } else Button(r,380,445,300,78,"Game Hub",false,[this](){TitleOptions();});
@@ -1794,7 +1855,7 @@ namespace ul::menu::ui {
             Label(r,"Game shelf",75,600,37);
             if(dock_focus>=0){Hint(r,385,599,160,"A","Open");Hint(r,555,599,190,"UP","Games");Hint(r,755,599,180,"B","Back");}
             else {Hint(r,385,599,260,"RS","Game Hub");Hint(r,660,599,200,"DOWN","Dock");}
-            ul::glassnx::DrawSurface(r,1000,590,240,52,24,{29,32,79,62});
+            Surface(r,1000,590,240,52,24,{29,32,79,62});
             Hint(r,1012,597,215,"Y","Search");
             hits.push_back({1000,590,240,52,[this](){dock_focus=-1;Search();}});
             Label(r,std::to_string(list.size())+" titles",1635,606,27,205);
@@ -1881,9 +1942,9 @@ namespace ul::menu::ui {
                 Glyph(r,"games",1340,281,42);Label(r,"System state",1398,280,37,390);
                 const bool suspended=g_GlobalSettings.IsSuspended();
                 Label(r,suspended?"Game suspended":"Shell active",1340,351,45,455);
-                Label(r,safe_mode?"Safe rendering":suspended?"Conservative rendering":enhanced_glass?(liquid_glass.IsReady()?"Enhanced glass (experimental)":"Enhanced glass requested"):"Standard Prism rendering",1340,422,30,455);
+                Label(r,safe_mode?"Safe rendering":suspended?"Conservative rendering":!quality_render?"Performance rendering":enhanced_glass?(liquid_glass.IsReady()?"Enhanced glass (experimental)":"Enhanced glass requested"):"Standard Prism rendering",1340,422,30,455);
                 Label(r,"Clock control unavailable",1340,490,27,455);
-                Card(r,780,770,500,175);Label(r,"Battery",810,790,30);Label(r,Battery(),810,842,64);
+                Card(r,780,770,500,175);Label(r,"Battery",810,790,30);Label(r,battery_text,810,842,64);
                 Card(r,1310,770,510,175);Label(r,"Temperature",1340,790,30);Label(r,temperature<0?"Unavailable":std::to_string(temperature)+" C",1340,842,45);
                 Label(r,"Fan: unavailable",1340,909,27);
             } else {
@@ -1923,7 +1984,7 @@ namespace ul::menu::ui {
                     Card(r,c.x,c.y,c.w,c.h,focus==static_cast<int>(i));
                     const auto accent=i==2?pu::ui::Color{91,174,242,225}:i==3?pu::ui::Color{128,145,242,225}:pu::ui::Color{170,138,228,225};
                     const int ix=c.x+c.w/2-46,iy=c.y+19;
-                    ul::glassnx::DrawSurface(r,ix,iy,92,92,30,on?accent:pu::ui::Color{45,58,99,150},focus==static_cast<int>(i));
+                    Surface(r,ix,iy,92,92,30,on?accent:pu::ui::Color{45,58,99,150},focus==static_cast<int>(i));
                     if(on)r->RenderCircleFill({225,250,239,235},ix+80,iy+12,6);
                     Glyph(r,icons[i-2],c.x+c.w/2-26,c.y+39,52);
                     Label(r,c.label,c.x+c.w/2,c.y+117,27,c.w-14,true);
@@ -1932,7 +1993,7 @@ namespace ul::menu::ui {
                 }
                 if(settings) {
                     const bool selected=focus==static_cast<int>(i);
-                    ul::glassnx::DrawSurface(r,c.x,c.y,c.w,c.h,26,selected?pu::ui::Color{132,155,223,110}:pu::ui::Color{31,37,76,65},selected);
+                    Surface(r,c.x,c.y,c.w,c.h,26,selected?pu::ui::Color{132,155,223,110}:pu::ui::Color{31,37,76,65},selected);
                 } else Card(r,c.x,c.y,c.w,c.h,focus==static_cast<int>(i));
                 Label(r,c.label,c.x+25,c.y+12,37,c.w-50);
                 Label(r,c.detail,c.x+25,c.y+(settings?51:65),27,c.w-50);
@@ -1960,7 +2021,7 @@ namespace ul::menu::ui {
         }
         if(close_sheet){RenderCloseSheet(r);return;}
         if(keyboard_open){RenderKeyboard(r);return;}
-        if(motion&&!Conservative()) {
+        if(quality_render&&motion&&!Conservative()) {
             const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-transition).count();
             if(elapsed>=0 && elapsed<260) {
                 const float p=static_cast<float>(elapsed)/260.f;
