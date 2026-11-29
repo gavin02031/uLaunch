@@ -171,7 +171,24 @@ namespace ul::menu::ui {
         struct Hit { int x,y,w,h; std::function<void()> action; };
         std::vector<Hit> hits;
         struct Choice { int x,y,w,h; std::string label, detail; std::function<void()> action; };
-        std::vector<u32> List();
+        std::vector<u32> cached_list;
+        std::vector<std::string> cached_names;
+        bool list_dirty=true;
+        Page list_page=Page::Home;
+        int list_filter=-1;
+        bool list_sort=false,list_suspended=false;
+        u64 list_revision=0;
+        std::string list_search;
+        const std::vector<u32> &List();
+        std::string DisplayName(u32 index);
+        std::map<std::array<int,8>,pu::sdl2::TextureHandle::Ref> shape_cache;
+        size_t shape_bytes=0;
+        unsigned shape_budget=4;
+        void Shape(Renderer &r,pu::ui::Color color,int x,int y,int w,int h,int radius,bool outline);
+        void FillShape(Renderer &r,pu::ui::Color c,int x,int y,int w,int h,int radius){Shape(r,c,x,y,w,h,radius,false);}
+        void OutlineShape(Renderer &r,pu::ui::Color c,int x,int y,int w,int h,int radius){Shape(r,c,x,y,w,h,radius,true);}
+        void FillCircle(Renderer &r,pu::ui::Color c,int x,int y,int radius){Shape(r,c,x-radius,y-radius,2*radius,2*radius,radius,false);}
+        void OutlineCircle(Renderer &r,pu::ui::Color c,int x,int y,int radius){Shape(r,c,x-radius,y-radius,2*radius,2*radius,radius,true);}
         std::vector<Choice> Choices();
         void SetPage(Page p);
         void Activate();
@@ -191,9 +208,10 @@ namespace ul::menu::ui {
         s32 GetWidth() override {return 1920;}
         s32 GetHeight() override {return 1080;}
         pu::sdl2::TextureHandle::Ref AppearanceWallpaper(){return ActiveWallpaper();}
+        void MarkListDirty(){list_dirty=true;cached_names.clear();}
         void RecordLaunch(u64 id);
         void PrepareTransition();
-        void Invalidate() {CloseHub();CloseGallery();keyboard_open=false;keyboard_draft.clear();close_sheet=false;dock_focus=-1;focus=0;offset=0;animated_focus=-1;alert_offset=0;texts.clear();hits.clear();custom_icons.clear();banner.reset();hero_frost.reset();banner_checked=false;}
+        void Invalidate() {MarkListDirty();CloseHub();CloseGallery();keyboard_open=false;keyboard_draft.clear();close_sheet=false;dock_focus=-1;focus=0;offset=0;animated_focus=-1;alert_offset=0;texts.clear();hits.clear();custom_icons.clear();banner.reset();hero_frost.reset();banner_checked=false;}
         void HandleInput(u64 down, pu::ui::TouchPoint touch);
         void OnRender(Renderer &r,const s32 x,const s32 y) override;
         void OnInput(const u64,const u64,const u64,const pu::ui::TouchPoint) override {}
