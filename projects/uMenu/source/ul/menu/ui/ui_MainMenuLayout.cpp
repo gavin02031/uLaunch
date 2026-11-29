@@ -922,7 +922,7 @@ namespace ul::menu::ui {
 
         ////////////////////////////////////////////////////////
 
-        if(this->input_bar_changed) {
+        if(this->input_bar_changed&&!this->glass_mode) {
             this->input_bar_changed = false;
             this->input_bar->ClearInputs();
 
