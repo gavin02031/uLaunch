@@ -82,6 +82,7 @@ namespace ul::menu::ui {
             std::vector<pu::ui::SigmoidIncrementer<u8>> load_img_entry_incrs;
             std::string cur_path;
             std::vector<Entry> cur_entries;
+            u64 glass_entries_revision=0;
             pu::sdl2::Texture entry_info_bg;
             std::stack<u32> entry_idx_stack;
             FocusedEntryInputPressedCallback cur_entry_input_cb;
@@ -208,6 +209,7 @@ namespace ul::menu::ui {
                 return this->cur_path;
             }
 
+            u64 GlassEntriesRevision() const {return glass_entries_revision;}
             inline std::vector<Entry> &GetEntries() {
                 return this->cur_entries;
             }
