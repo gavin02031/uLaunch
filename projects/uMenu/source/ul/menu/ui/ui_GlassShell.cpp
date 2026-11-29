@@ -957,7 +957,11 @@ namespace ul::menu::ui {
     std::string GlassShell::DisplayName(u32 index){
         auto &all=entries->GetEntries();
         if(index>=all.size())return {};
-        if(index<cached_names.size()&&!cached_names[index].empty())return cached_names[index];
+        if(!list_dirty&&list_revision==entries->GlassEntriesRevision()&&index<cached_names.size()&&!cached_names[index].empty()){
+            auto &e=all[index];
+            if((e.Is<EntryType::Application>()||e.Is<EntryType::Homebrew>())&&!e.control.name.empty())return e.control.name;
+            return cached_names[index];
+        }
         return EntryName(all[index]);
     }
     const std::vector<u32> &GlassShell::List() {
@@ -1101,7 +1105,7 @@ namespace ul::menu::ui {
     void GlassShell::Shape(Renderer &r,pu::ui::Color c,int x,int y,int w,int h,int radius,bool outline){
         if(w<=0||h<=0||c.a==0)return;
         radius=std::clamp(radius,0,std::min(w,h)/2);
-        if(!outline&&(radius<=1||std::min(w,h)<=3)){r->RenderRectangleFill(c,x,y,w,h);return;}
+        if(std::min(w,h)<=3||(!outline&&radius<=1)){r->RenderRectangleFill(c,x,y,w,h);return;}
         const std::array<int,8> key{w,h,radius,c.r,c.g,c.b,c.a,outline?1:0};
         if(!quality_render&&!Conservative()){
             const auto it=shape_cache.find(key);
