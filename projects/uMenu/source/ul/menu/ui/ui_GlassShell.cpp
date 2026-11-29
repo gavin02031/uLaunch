@@ -613,7 +613,7 @@ namespace ul::menu::ui {
             }
         }
         if(hub_mode==7){
-            if(down&HidNpadButton_Y){ApplyAccent(0);return;}
+            if(down&HidNpadButton_Y){hub_focus=0;ApplyAccent(0);return;}
             if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))hub_focus=std::max(0,hub_focus-4);
             else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))hub_focus=std::min(7,hub_focus+4);
             else if(down&(HidNpadButton_Left|HidNpadButton_StickLLeft))hub_focus=std::max(0,hub_focus-1);
@@ -1253,7 +1253,7 @@ namespace ul::menu::ui {
             const float light=std::max(0.f,1.f-std::abs(d+2.5f)/3.f);
             const float u=float(px)/tw;
             const float angle=.20f+.80f*(1-v)*(1-v);
-            const float lower=std::max(0.f,(v-.70f)/.30f)*(0.31f+0.75f*u);
+            const float lower=std::max(0.f,(v-.70f)/.30f)*(0.30f+0.75f*u);
             const float edge_shadow=std::max(0.f,1.f-std::abs(d+2.f)/3.f)*lower;
             const float reflection=std::max(0.f,1.f-std::abs(float(px)/tw+v*.55f-.4f)/.23f);
             const float shine=(1.f-v)*.052f+reflection*.095f+rim*(selected?.78f:.61f)*angle+light*.065f+rim*lower*.20f;
@@ -1995,10 +1995,11 @@ namespace ul::menu::ui {
             if(!conservative)next_metrics={};
         }
         UpdateMotion();FrameDiagnostics();ReadStatus();
-        if(files_open){
+        if(files_open||hub_mode==7){
             Picture(r,ActiveWallpaper(),0,0,1920,1080);
             const auto tint=WallpaperTint();if(tint.a)r->RenderRectangleFill(tint,0,0,1920,1080);
-            RenderFiles(r);return;
+            if(files_open)RenderFiles(r);else RenderThemeStudio(r);
+            return;
         }
         if(page!=Page::Settings||setting_section!=0)theme_previews.clear();
         if(quality_render&&enhanced_glass&&!Conservative()) {
@@ -2027,7 +2028,8 @@ namespace ul::menu::ui {
         Surface(r,1460,25,390,78,35,{33,43,75,80});
         Label(r,clock_text,1475,43,clock_12h?27:30,clock_12h?130:115);
         if(g_GlobalSettings.wireless_lan_enabled)Glyph(r,"wifi",1610,40,34);
-        else Label(r,"Offline",1608,43,27,75);
+        else if(clock_12h){Glyph(r,"wifi",1610,40,34);FillShape(r,{235,153,167,255},1610,56,34,3,1);}
+        else Label(r,"Offline",1580,43,27,105);
         Label(r,battery_text,1690,43,30);
         BatteryGlyph(r,1805,40,38);
         hits.push_back({1470,25,380,80,[this](){SetPage(Page::Control);}});
@@ -2184,6 +2186,7 @@ namespace ul::menu::ui {
                 Label(r,sections[setting_section],466,205,45);
                 if(setting_section==0) {
                     Label(r,"Theme",466,265,30);
+                    Hint(r,1470,261,350,"X","Cycle wallpaper");
                     bool preview_budget=true;
                     for(int i=0;i<4;i++) {
                         const int x=466+i*344;
