@@ -56,7 +56,7 @@ namespace ul::menu::ui {
     bool GlassShell::Conservative() const {return safe_mode||g_GlobalSettings.IsSuspended();}
     void GlassShell::ClearMaterials(){materials.clear();material_bytes=0;surface_cache.clear();surface_bytes=0;}
     void GlassShell::PrepareTransition(){
-        MarkListDirty();shape_cache.clear();shape_bytes=0;
+        CloseFiles();MarkListDirty();shape_cache.clear();shape_bytes=0;
         CloseHub();CloseGallery();keyboard_open=false;keyboard_draft.clear();close_sheet=false;dock_focus=-1;
         liquid_glass.Release();ClearMaterials();texts.clear();custom_icons.clear();banner.reset();hero_frost.reset();banner_checked=false;
         theme_previews.clear();drag_slider=-1;focus_lift=0;focus_velocity=0;nav_velocity=0;dock_lift.fill(0);dock_velocity.fill(0);
@@ -133,8 +133,8 @@ namespace ul::menu::ui {
         const char *PrefsPath() {
             return g_GlobalSettings.ams_is_emummc?"sdmc:/glassnx/glassnx-emu.prefs":"sdmc:/glassnx/glassnx-sys.prefs";
         }
-        constexpr const char *DockShortcutNames[]={"Album","Search","Apps","Library","Lock"};
-        constexpr const char *DockShortcutIcons[]={"album","search","apps","games","lock"};
+        constexpr const char *DockShortcutNames[]={"Album","Search","Apps","Library","Lock","Files"};
+        constexpr const char *DockShortcutIcons[]={"album","search","apps","games","lock","folder"};
         std::string Fold(std::string v) {
             for(auto &c:v)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             return v;
@@ -393,6 +393,106 @@ namespace ul::menu::ui {
         CloseHub();focus=offset=0;
         g_MenuApplication->ShowNotification("Library category saved");
     }
+    void GlassShell::CloseFiles(){
+        if(!files_open)return;
+        files_open=false;files_detail=false;files_focus=0;files_snapshot={};
+        files_error.clear();files_info.clear();hits.clear();touched=true;
+    }
+    void GlassShell::OpenFiles(){
+        if(Conservative()){g_MenuApplication->ShowNotification("Close your game and disable Safe Mode to browse files");return;}
+        files_open=true;dock_focus=-1;LoadFiles(ul::glassnx::SdRoot);
+    }
+    void GlassShell::LoadFiles(const std::string &path){
+        if(!ul::glassnx::ValidSdPath(path)){files_error="Invalid SD card path";return;}
+        files_path=path;files_focus=0;files_detail=false;files_info.clear();files_error.clear();
+        // Only explicit navigation/refresh reads the SD card. Rendering is snapshot-only.
+        files_snapshot=ul::glassnx::ScanDirectory(files_path);
+        if(files_snapshot.error)files_error="Unable to read this folder ("+std::to_string(files_snapshot.error)+")";
+        hits.clear();touched=true;
+    }
+    void GlassShell::FilesBack(){
+        if(files_detail){files_detail=false;files_info.clear();return;}
+        if(files_path==ul::glassnx::SdRoot){CloseFiles();return;}
+        LoadFiles(ul::glassnx::ParentSdPath(files_path));
+    }
+    void GlassShell::FilesActivate(){
+        if(files_focus<0||files_focus>=static_cast<int>(files_snapshot.entries.size()))return;
+        const auto item=files_snapshot.entries[files_focus];
+        const auto child=ul::glassnx::JoinSdPath(files_path,item.name);
+        if(child.empty()){files_error="Path is too long or invalid";return;}
+        if(item.directory){LoadFiles(child);return;}
+        files_detail=true;
+        struct stat st{};
+        if(!item.regular||lstat(child.c_str(),&st)!=0||!S_ISREG(st.st_mode)){
+            files_info="File information unavailable";return;
+        }
+        const auto bytes=static_cast<unsigned long long>(st.st_size);
+        char size[96]={};
+        if(bytes>=1073741824ULL)snprintf(size,sizeof(size),"%.2f GiB",double(bytes)/1073741824.0);
+        else if(bytes>=1048576ULL)snprintf(size,sizeof(size),"%.2f MiB",double(bytes)/1048576.0);
+        else if(bytes>=1024ULL)snprintf(size,sizeof(size),"%.2f KiB",double(bytes)/1024.0);
+        else snprintf(size,sizeof(size),"%llu bytes",bytes);
+        files_info=size;
+    }
+    void GlassShell::FilesInput(u64 down,pu::ui::TouchPoint touch){
+        if(down&HidNpadButton_B){FilesBack();return;}
+        if(down&HidNpadButton_Y){LoadFiles(files_path);return;}
+        if(down&HidNpadButton_X){CloseFiles();return;}
+        if(touch.IsEmpty())touched=false;
+        else if(!touched){
+            touched=true;
+            for(const auto &hit:hits)if(touch.HitsRegion(hit.x,hit.y,hit.w,hit.h)){auto cb=hit.action;cb();return;}
+        }
+        int delta=0;
+        if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))delta=-1;
+        else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))delta=1;
+        else if(down&HidNpadButton_L)delta=-6;
+        else if(down&HidNpadButton_R)delta=6;
+        else if(down&HidNpadButton_A){FilesActivate();return;}
+        if(delta){files_focus=std::clamp(files_focus+delta,0,std::max(0,static_cast<int>(files_snapshot.entries.size())-1));files_detail=false;files_info.clear();}
+    }
+    void GlassShell::RenderFiles(Renderer &r){
+        hits.clear();
+        r->RenderRectangleFill({11,19,42,145},0,0,1920,1080);
+        Surface(r,65,65,1790,950,48,{23,34,61,232});
+        Glyph(r,"folder",115,115,65);
+        Label(r,"Files",200,105,64,850);
+        Label(r,"SD card  /  Read only",205,184,30,950);
+        Button(r,1285,100,250,80,"X  Close",false,[this](){CloseFiles();});
+        Button(r,1550,100,255,80,"B  Back",false,[this](){FilesBack();});
+        Surface(r,115,242,1690,80,25,{43,58,91,210});
+        Label(r,files_path,145,263,37,1630);
+        const auto &items=files_snapshot.entries;
+        const int start=(files_focus/6)*6;
+        for(int i=0;i<6&&start+i<static_cast<int>(items.size());++i){
+            const int idx=start+i,y=342+i*92;
+            const auto &item=items[idx];
+            const bool selected=idx==files_focus;
+            Surface(r,115,y,1120,80,23,selected?pu::ui::Color{79,117,175,235}:pu::ui::Color{43,58,91,190},selected);
+            Glyph(r,item.directory?"folder":"storage",140,y+18,44);
+            Label(r,item.name,205,y+20,37,780);
+            Label(r,item.directory?"Folder":item.regular?"File":"Other",1030,y+25,27,180);
+            hits.push_back({115,y,1120,80,[this,idx](){if(files_focus==idx)FilesActivate();else{files_focus=idx;files_detail=false;files_info.clear();}}});
+        }
+        Surface(r,1260,342,545,540,30,{43,58,91,195});
+        Label(r,"Details",1290,367,45,480);
+        Label(r,std::to_string(items.size())+" listed entries",1290,435,30,480);
+        if(files_snapshot.truncated)Label(r,"Listing limited to 512 entries",1290,482,27,480);
+        if(!items.empty()&&files_focus>=0&&files_focus<static_cast<int>(items.size())){
+            const auto &item=items[files_focus];
+            Label(r,item.name,1290,545,37,480);
+            Label(r,item.directory?"Folder":item.regular?"File":"Unsupported type",1290,610,30,480);
+            Label(r,files_detail?files_info:item.directory?"A opens this folder":"A reads file size",1290,665,30,480);
+        }else Label(r,files_error.empty()?"This folder is empty":files_error,1290,545,30,480);
+        if(!files_error.empty()&&!items.empty())Label(r,files_error,1290,720,27,480);
+        Button(r,1290,778,485,76,"Y  Refresh",false,[this](){LoadFiles(files_path);});
+        Hint(r,115,932,230,"A","Open / info");
+        Hint(r,365,932,200,"B","Back");
+        Hint(r,585,932,245,"UD","Navigate");
+        Hint(r,850,932,245,"LR","Pages");
+        Hint(r,1115,932,245,"Y","Refresh");
+        if(!items.empty())Label(r,std::to_string(start/6+1)+"/"+std::to_string((items.size()+5)/6),1640,935,30,150,true);
+    }
     void GlassShell::OpenPowerSheet(){
         hub_mode=5;hub_focus=0;hub_id=0;power_pending=0;hits.clear();touched=true;
     }
@@ -573,7 +673,7 @@ namespace ul::menu::ui {
             theme=std::clamp(t,0,3);glass=std::clamp(g,35,85);blur=std::clamp(b,0,100);motion=m!=0;sort_name=sort!=0;
             for(unsigned i=0;i<count;i++){unsigned long long id=0;if(fscanf(fp,"%llx",&id)!=1)break;if(id)favorites.push_back(static_cast<u64>(id));}
             // Optional trailing field keeps the v1 preference format backwards compatible.
-            int shortcut=0;if(fscanf(fp," Dock %d",&shortcut)==1 && shortcut>=0&&shortcut<5)dock_shortcut=shortcut;
+            int shortcut=0;if(fscanf(fp," Dock %d",&shortcut)==1 && shortcut>=0&&shortcut<6)dock_shortcut=shortcut;
         }
         fclose(fp);
     }
@@ -650,7 +750,7 @@ namespace ul::menu::ui {
         SavePreferences();
     }
     void GlassShell::CycleDockShortcut(){
-        dock_shortcut=(dock_shortcut+1)%5;SavePreferences();
+        dock_shortcut=(dock_shortcut+1)%6;SavePreferences();
     }
     void GlassShell::ApplySearch(const std::string &query){
         // HOME search spans all entries in the current folder; never recurse the SD card.
@@ -809,6 +909,7 @@ namespace ul::menu::ui {
                     case 2:SetPage(Page::Apps);break;
                     case 3:SetPage(Page::Library);break;
                     case 4:g_MenuApplication->LoadMenu(MenuType::Lockscreen);break;
+                    case 5:OpenFiles();break;
                     default:ShowAlbum();break;
                 }break;
             case 3:SetPage(Page::Settings);break;
@@ -850,7 +951,7 @@ namespace ul::menu::ui {
         }
     }
     void GlassShell::LoadBackdrop() {
-        backdrop.clear();
+        backdrop.clear();blurred_backdrop.clear();backdrop_blur=-1;
         theme_wallpaper=LoadWallpaper(theme,false);
         if(!theme_wallpaper)UL_LOG_WARN("GlassNX: theme %d wallpaper missing or invalid; using built-in fallback",theme);
         else UL_LOG_INFO("GlassNX: theme %d loaded from SD wallpaper pack",theme);
@@ -1026,6 +1127,28 @@ namespace ul::menu::ui {
     void GlassShell::Picture(Renderer &r,const pu::sdl2::TextureHandle::Ref &t,int x,int y,int w,int h) {
         if(t && t->Get()) r->RenderTexture(t->Get(),x,y,pu::ui::render::TextureRenderOptions({},w,h,{},{},{}));
     }
+    void GlassShell::PrepareBackdropBlur(){
+        const int sample=blur/15;
+        if(backdrop_blur==sample&&blurred_backdrop.size()==backdrop.size())return;
+        backdrop_blur=sample;blurred_backdrop.clear();
+        if(backdrop.size()!=240*135*4)return;
+        blurred_backdrop.resize(backdrop.size());
+        // Separable 3x3 average: one shared low-resolution blur per theme/strength.
+        std::vector<unsigned short> horizontal(240*135*3);
+        for(int y=0;y<135;++y)for(int x=0;x<240;++x)for(int k=0;k<3;++k){
+            unsigned sum=0;
+            for(int dx=-1;dx<=1;++dx)sum+=backdrop[(y*240+std::clamp(x+dx*sample,0,239))*4+k];
+            horizontal[(y*240+x)*3+k]=static_cast<unsigned short>(sum);
+        }
+        for(int y=0;y<135;++y)for(int x=0;x<240;++x){
+            for(int k=0;k<3;++k){
+                unsigned sum=0;
+                for(int dy=-1;dy<=1;++dy)sum+=horizontal[(std::clamp(y+dy*sample,0,134)*240+x)*3+k];
+                blurred_backdrop[(y*240+x)*4+k]=static_cast<u8>((sum+4)/9);
+            }
+            blurred_backdrop[(y*240+x)*4+3]=255;
+        }
+    }
     pu::sdl2::TextureHandle::Ref GlassShell::Material(int x,int y,int w,int h,bool selected) {
         if(Conservative())return {};
         const bool gpu=quality_render&&enhanced_glass&&liquid_glass.IsReady();
@@ -1046,6 +1169,8 @@ namespace ul::menu::ui {
         }
         if(material_bytes+bytes>6*1024*1024)return {};
         --material_budget;
+        if(!gpu)PrepareBackdropBlur();
+        const auto shade=WallpaperTint();
         const float radius=std::max(2.f,std::min(13.f,std::min(tw,th)/2.f-1.f));
         const auto tint=GlassColors[theme];
         std::vector<u8> rgba(static_cast<size_t>(tw)*th*4);
@@ -1054,14 +1179,15 @@ namespace ul::menu::ui {
             const float qx=std::abs(px+.5f-tw*.5f)-(tw*.5f-radius-1);
             const float qy=std::abs(py+.5f-th*.5f)-(th*.5f-radius-1);
             const float ox=std::max(qx,0.f),oy=std::max(qy,0.f);
-            const float d=std::sqrt(ox*ox+oy*oy)+std::min(std::max(qx,qy),0.f)-radius;
+            const float distance=std::sqrt(ox*ox+oy*oy);
+            const float d=distance+std::min(std::max(qx,qy),0.f)-radius;
             const float cover=std::clamp(.8f-d,0.f,1.f);
             const float v=float(py)/th;
             const float rim=std::max(0.f,1.f-std::abs(d+.65f)/1.25f);
             const float light=std::max(0.f,1.f-std::abs(d+2.5f)/3.f);
             const float u=float(px)/tw;
             const float angle=.20f+.80f*(1-v)*(1-v);
-            const float lower=std::max(0.f,(v-.70f)/.30f)*(0.29f+0.75f*u);
+            const float lower=std::max(0.f,(v-.70f)/.30f)*(0.30f+0.75f*u);
             const float edge_shadow=std::max(0.f,1.f-std::abs(d+2.f)/3.f)*lower;
             const float reflection=std::max(0.f,1.f-std::abs(float(px)/tw+v*.55f-.4f)/.23f);
             const float shine=(1.f-v)*.052f+reflection*.095f+rim*(selected?.78f:.61f)*angle+light*.065f+rim*lower*.20f;
@@ -1071,20 +1197,15 @@ namespace ul::menu::ui {
             const float edge=std::clamp(1.f-std::abs(d+1.f)/7.f,0.f,1.f);
             const float lens=edge*edge;
             const float nx=px+.5f<tw*.5f?-1.f:1.f,ny=py+.5f<th*.5f?-1.f:1.f;
-            const float gradx=ox>0.f?ox/std::max(1.f,std::sqrt(ox*ox+oy*oy)):qx>qy?1.f:0.f;
-            const float grady=oy>0.f?oy/std::max(1.f,std::sqrt(ox*ox+oy*oy)):qy>=qx?1.f:0.f;
+            const float gradx=ox>0.f?ox/std::max(1.f,distance):qx>qy?1.f:0.f;
+            const float grady=oy>0.f?oy/std::max(1.f,distance):qy>=qx?1.f:0.f;
             const int sx=std::clamp(int((x+px*4-nx*gradx*lens*24.f)/8.f),0,239);
             const int sy=std::clamp(int((y+py*4-ny*grady*lens*24.f)/8.f),0,134);
-            const int radius_sample=blur/15;
             for(int k=0;k<3;k++) {
                 const float tc=k==0?tint.r:k==1?tint.g:tint.b;
                 float bg=tc;
-                if(!gpu&&!backdrop.empty()) {
-                    unsigned sum=0;
-                    for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++)
-                        sum+=backdrop[(std::clamp(sy+dy*radius_sample,0,134)*240+std::clamp(sx+dx*radius_sample,0,239))*4+k];
-                    bg=sum/9.f;
-                    const auto shade=WallpaperTint();
+                if(!gpu&&!blurred_backdrop.empty()) {
+                    bg=blurred_backdrop[(sy*240+sx)*4+k];
                     const float sc=k==0?shade.r:k==1?shade.g:shade.b;
                     bg=bg*(1-shade.a/255.f)+sc*(shade.a/255.f);
                 }
@@ -1592,7 +1713,8 @@ namespace ul::menu::ui {
                     case 5:
                         row("SD card",StorageText(),noop);
                         row("Total capacity",total_bytes>0?std::to_string(total_bytes/1073741824LL)+" GiB":"Unavailable",noop);
-                        row("Refresh storage","Read card statistics",[this](){next_metrics={};ReadMetrics();});break;
+                        row("Refresh storage","Read card statistics",[this](){next_metrics={};ReadMetrics();});
+                        row("GlassNX Files","Browse SD card",[this](){OpenFiles();});break;
                     case 6:
                         row("App Library","Browse installed homebrew",[this](){SetPage(Page::Apps);});
                         row("Manage entries","Folders and shortcuts",legacy);
@@ -1614,7 +1736,7 @@ namespace ul::menu::ui {
                             else {remove("sdmc:/glassnx/titles.tsv.tmp");g_MenuApplication->ShowNotification("Title export failed");}
                         });break;
                     case 7:
-                        row("GlassNX","Version 0.29",[](){ShowAboutDialog();});
+                        row("GlassNX","Version 0.30",[](){ShowAboutDialog();});
                         row("Backend","Based on XorTroll's uLaunch",noop);
                         row("Safe rendering",safe_mode?"Enabled":"Disabled",[this](){ToggleSafeMode();});
                         row("Enhanced GPU glass",enhanced_glass?(quality_render?"Enabled (experimental)":"Inactive in Performance"):"Disabled",[this](){ToggleEnhancedGlass();});
@@ -1669,6 +1791,7 @@ namespace ul::menu::ui {
         }
     }
     void GlassShell::HandleInput(u64 down,pu::ui::TouchPoint touch) {
+        if(files_open){FilesInput(down,touch);return;}
         if(gallery.active){GalleryInput(down,touch);return;}
         if(hub_mode){HubInput(down,touch);return;}
         if(close_sheet){CloseSheetInput(down,touch);return;}
@@ -1730,6 +1853,7 @@ namespace ul::menu::ui {
                 if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))return;
             }else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown)){dock_focus=0;return;}
         }
+        if(page==Page::Apps&&(down&HidNpadButton_StickL)){OpenFiles();return;}
         if((page==Page::Home||page==Page::Library) && (down&HidNpadButton_StickL)){if(dock_focus<0)ToggleFavorite();return;}
         if(page==Page::Settings && (down&HidNpadButton_X)){SetTheme((theme+1)%4);return;}
         if(page==Page::Settings&&setting_section==0&&focus<2&&(down&(HidNpadButton_Left|HidNpadButton_Right|HidNpadButton_StickLLeft|HidNpadButton_StickLRight))){
@@ -1813,6 +1937,7 @@ namespace ul::menu::ui {
         if(page==Page::Home || page==Page::Control || (page==Page::Settings && setting_section==5))ReadMetrics();
         Picture(r,ActiveWallpaper(),0,0,1920,1080);
         const auto scrim=WallpaperTint();if(scrim.a)r->RenderRectangleFill(scrim,0,0,1920,1080);
+        if(files_open){RenderFiles(r);return;}
         if(gallery.active){RenderGallery(r);return;}
         if(hub_mode){RenderHub(r);return;}
         RoundedArt(r,GetSelectedUserIconTexture(),44,24,76,76,37);
@@ -1940,6 +2065,7 @@ namespace ul::menu::ui {
             Label(r,all_entries?"Search results":games?"Game Library":"App Library",70,125,64);
             Label(r,all_entries?std::to_string(list.size())+" matches in this folder":games?"Your collection":"Homebrew, media and utilities",72,208,30);
             IconButton(r,1410,145,435,76,"search",search.empty()?"Search":search,false,[this](){Search();});
+            if(!games)IconButton(r,750,145,285,76,"folder","Files",false,[this](){OpenFiles();});
             const char *gameTabs[]={"All Games","Favorites","Collections","Recently Played"};
             const char *appTabs[]={"Apps","Homebrew","Tools","Media"};
             if(!games)for(int i=0;i<4;i++)Button(r,70+i*347,275,330,75,games?gameTabs[i]:appTabs[i],filter==i,[this,i](){filter=i;focus=offset=0;});
@@ -1968,7 +2094,7 @@ namespace ul::menu::ui {
             if(all_entries){Hint(r,70,1000,290,"Y","Clear search");Hint(r,380,1000,280,"X","Edit search");Hint(r,680,1000,220,"B","Home");Hint(r,920,1000,200,"A","Open");}
             else {Hint(r,70,1000,240,"LR","Pages");Hint(r,320,1000,190,"Y","Filter");Hint(r,520,1000,190,"X","Search");
                 if(games){Hint(r,720,1000,240,"LS","Favorite");Hint(r,980,1000,240,"RS","Game Hub");Hint(r,1240,1000,200,"A","Open");}
-                else {Hint(r,720,1000,240,"RS","Game Hub");Hint(r,980,1000,200,"A","Open");}
+                else {Hint(r,720,1000,240,"RS","Game Hub");Hint(r,980,1000,200,"A","Open");Hint(r,1200,1000,240,"LS","Files");}
             }
             if(static_cast<int>(list.size())>capacity)Label(r,std::to_string(offset/capacity+1)+"/"+std::to_string((list.size()+capacity-1)/capacity),1720,1005,30);
         } else if(page==Page::Settings || page==Page::Control || page==Page::Notifications) {
