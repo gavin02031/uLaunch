@@ -53,7 +53,7 @@ namespace ul::menu::ui {
         last_conservative=Conservative();}
 
     bool GlassShell::Conservative() const {return safe_mode||g_GlobalSettings.IsSuspended();}
-    void GlassShell::ClearMaterials(){materials.clear();material_bytes=0;surface_cache.clear();}
+    void GlassShell::ClearMaterials(){materials.clear();material_bytes=0;surface_cache.clear();surface_bytes=0;}
     void GlassShell::PrepareTransition(){
         CloseHub();CloseGallery();keyboard_open=false;keyboard_draft.clear();close_sheet=false;dock_focus=-1;
         liquid_glass.Release();ClearMaterials();texts.clear();custom_icons.clear();banner.reset();hero_frost.reset();banner_checked=false;
@@ -617,7 +617,7 @@ namespace ul::menu::ui {
         frame_tick=now;
         ++frame_count;frame_max=std::max(frame_max,ms);
         if(ms>18.f)++frame_late;
-        ++frame_bins[static_cast<unsigned>(std::clamp(ms,0.f,80.f))];
+        ++frame_bins[static_cast<unsigned>(std::clamp(ms,0.f,250.f))];
         const float seconds=std::chrono::duration<float>(now-frame_window).count();
         if(seconds>=2.f){display_fps=frame_count/seconds;display_max=frame_max;
             display_late=100.f*frame_late/frame_count;
@@ -625,7 +625,7 @@ namespace ul::menu::ui {
             for(size_t i=0;i<frame_bins.size();++i){cumulative+=frame_bins[i];if(cumulative>=rank){display_p95=float(i+1);break;}}
             frame_count=frame_late=0;frame_bins.fill(0);frame_max=0;frame_window=now;
             if(last_diag_log.time_since_epoch().count()==0||now-last_diag_log>=std::chrono::seconds(10)){
-                UL_LOG_INFO("GlassNX frame sample: page=%d fps=%.1f max_interval_ms=%.1f p95_ms_upper=%.1f late_pct=%.1f material_bytes=%lu conservative=%d quality=%d",int(page),double(display_fps),double(display_max),double(display_p95),double(display_late),static_cast<unsigned long>(material_bytes),int(Conservative()),int(quality_render));
+                UL_LOG_INFO("GlassNX frame sample: page=%d fps=%.1f max_interval_ms=%.1f p95_ms_bin=%.1f late_pct=%.1f render_submit_ms=%.1f material_bytes=%lu conservative=%d quality=%d",int(page),double(display_fps),double(display_max),double(display_p95),double(display_late),double(render_cpu_ms),static_cast<unsigned long>(material_bytes+surface_bytes),int(Conservative()),int(quality_render));
                 last_diag_log=now;
             }
         }
@@ -1082,9 +1082,10 @@ namespace ul::menu::ui {
         const auto key=std::to_string(w)+"/"+std::to_string(h)+"/"+std::to_string(radius)+"/"+std::to_string(tint.r)+"/"+std::to_string(tint.g)+"/"+std::to_string(tint.b)+"/"+std::to_string(tint.a)+"/"+std::to_string(selected);
         auto it=surface_cache.find(key);
         if(it!=surface_cache.end()){Picture(r,it->second,x,y,w,h);return;}
-        if(!Conservative()&&surface_budget&&surface_cache.size()<48){
+        const int tw=(w+3)/4,th=(h+3)/4;
+        const size_t bytes=size_t(tw)*th*4;
+        if(!Conservative()&&surface_budget&&surface_cache.size()<48&&surface_bytes+bytes<=2*1024*1024){
             --surface_budget;
-            const int tw=(w+3)/4,th=(h+3)/4;
             const float rad=std::max(1.f,std::min(radius/4.f,std::min(tw,th)*.5f-.5f));
             std::vector<u8> pixels(size_t(tw)*th*4);
             for(int yy=0;yy<th;++yy)for(int xx=0;xx<tw;++xx){
@@ -1105,7 +1106,7 @@ namespace ul::menu::ui {
             if(tex){
                 if(SDL_UpdateTexture(tex,nullptr,pixels.data(),tw*4)==0&&SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_BLEND)==0){
                     SDL_SetTextureScaleMode(tex,SDL_ScaleModeLinear);
-                    auto handle=pu::sdl2::TextureHandle::New(tex);surface_cache.emplace(key,handle);
+                    auto handle=pu::sdl2::TextureHandle::New(tex);surface_cache.emplace(key,handle);surface_bytes+=bytes;
                     Picture(r,handle,x,y,w,h);return;
                 }
                 SDL_DestroyTexture(tex);
@@ -1306,18 +1307,18 @@ namespace ul::menu::ui {
         else vh=float(h)*tw/(float(w)*th);
         const float u0=(1-uw)*.5f,v0=(1-vh)*.5f;
         const float rad=float(std::min(radius,std::min(w,h)/2));
-        SDL_Vertex vertices[33]={};
-        int inds[96]={};
-        auto vertex=[&](float px,float py){return SDL_Vertex{{x+px,y+py},{255,255,255,255},{u0+uw*px/w,v0+vh*py/h}};};
-        vertices[0]=vertex(w*.5f,h*.5f);
-        const float cx[]={w-rad,w-rad,rad,rad},cy[]={rad,h-rad,h-rad,rad};
-        for(int c=0;c<4;c++)for(int i=0;i<8;i++) {
-            const float a=(-90.f+c*90.f+i*90.f/7.f)*3.1415926535f/180.f;
-            vertices[1+c*8+i]=vertex(cx[c]+rad*cosf(a),cy[c]+rad*sinf(a));
-        }
-        for(int i=0;i<32;i++){inds[i*3]=0;inds[i*3+1]=1+i;inds[i*3+2]=1+(i+1)%32;}
         auto rr=pu::ui::render::GetMainRenderer();
         if(quality_render&&!Conservative()&&geometry_supported){
+            SDL_Vertex vertices[33]={};
+            int inds[96]={};
+            auto vertex=[&](float px,float py){return SDL_Vertex{{x+px,y+py},{255,255,255,255},{u0+uw*px/w,v0+vh*py/h}};};
+            vertices[0]=vertex(w*.5f,h*.5f);
+            const float cx[]={w-rad,w-rad,rad,rad},cy[]={rad,h-rad,h-rad,rad};
+            for(int c=0;c<4;c++)for(int i=0;i<8;i++) {
+                const float a=(-90.f+c*90.f+i*90.f/7.f)*3.1415926535f/180.f;
+                vertices[1+c*8+i]=vertex(cx[c]+rad*cosf(a),cy[c]+rad*sinf(a));
+            }
+            for(int i=0;i<32;i++){inds[i*3]=0;inds[i*3+1]=1+i;inds[i*3+2]=1+(i+1)%32;}
             if(SDL_RenderGeometry(rr,t->Get(),vertices,33,inds,96)==0)return;
             geometry_supported=false;UL_LOG_WARN("GlassNX: rounded geometry unavailable; using compatibility path");
         }
@@ -1734,6 +1735,10 @@ namespace ul::menu::ui {
         }
     }
     void GlassShell::OnRender(Renderer &r,const s32,const s32) {
+        struct RenderTimer {
+            float &out;bool enabled;std::chrono::steady_clock::time_point start;
+            ~RenderTimer(){if(enabled)out=std::chrono::duration<float,std::milli>(std::chrono::steady_clock::now()-start).count();}
+        } timer{render_cpu_ms,diagnostics,std::chrono::steady_clock::now()};
         hits.clear();icon_budget=true;material_budget=quality_render?2:1;surface_budget=2;symbol_budget=3;
         const bool conservative=Conservative();
         if(conservative!=last_conservative){
