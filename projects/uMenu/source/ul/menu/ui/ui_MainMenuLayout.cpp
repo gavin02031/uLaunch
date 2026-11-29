@@ -512,6 +512,10 @@ namespace ul::menu::ui {
         this->entry_menu_left_icon->SetVisible(!this->entry_menu->IsMenuStart());
 
         g_GlobalSettings.UpdateMenuIndex(this->entry_menu->GetFocusedEntryIndex());
+        if(this->glass_mode){
+            this->cur_entry_main_text->SetVisible(false);this->cur_entry_sub_text->SetVisible(false);
+            this->entry_menu_left_icon->SetVisible(false);return;
+        }
 
         if(this->entry_menu->IsFocusedNonemptyEntry()) {
             auto &cur_entry = this->entry_menu->GetFocusedEntry();
@@ -790,7 +794,7 @@ namespace ul::menu::ui {
         this->quick_menu = QuickMenu::New();
         this->Add(this->quick_menu);
         this->SetGlassMode(true);
-        UL_LOG_INFO("GlassNX v0.27: custom HOME layout created and selected");
+        UL_LOG_INFO("GlassNX v0.28: custom HOME layout created and selected");
 
         this->startup_tp = std::chrono::steady_clock::now();
         UL_LOG_INFO("MainMenuLayout created in %lld ms", std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now() - time).count());
@@ -874,7 +878,24 @@ namespace ul::menu::ui {
         this->entry_menu->SetEnabled(!enabled);
         this->quick_menu->SetVisible(!enabled);
         this->logo_top_icon->SetVisible(!enabled);
-        if(enabled) this->entry_menu->ResetSelection();
+        this->connection_top_icon->SetVisible(!enabled);
+        this->time_mtext->SetVisible(!enabled);
+        for(auto &part:this->time_mtext->GetAll())part->SetVisible(!enabled);
+        this->date_text->SetVisible(!enabled);
+        this->battery_text->SetVisible(!enabled);
+        this->battery_top_icon->SetVisible(!enabled);
+        this->battery_charging_top_icon->SetVisible(!enabled&&os::IsConsoleCharging());
+        this->input_bar->SetVisible(!enabled);
+        this->entry_menu_bg->SetVisible(!enabled);
+        this->entry_menu_left_icon->SetVisible(!enabled&&!this->entry_menu->IsMenuStart());
+        this->entry_menu_right_icon->SetVisible(!enabled);
+        this->cur_path_text->SetVisible(!enabled);
+        if(enabled){
+            this->entry_menu->ResetSelection();
+            this->top_menu_default_bg->SetVisible(false);this->top_menu_folder_bg->SetVisible(false);
+            this->top_menu_app_bg->SetVisible(false);this->top_menu_hb_bg->SetVisible(false);
+            this->cur_entry_main_text->SetVisible(false);this->cur_entry_sub_text->SetVisible(false);
+        }else this->menu_FocusedEntryChanged(false,false,this->entry_menu->IsFocusedEntrySuspended());
         this->input_bar_changed = true;
     }
 
@@ -981,10 +1002,12 @@ namespace ul::menu::ui {
 
         const auto now_tp = std::chrono::steady_clock::now();
 
-        this->UpdateConnectionTopIcon(this->connection_top_icon);
-        this->UpdateTimeText(this->time_mtext);
-        this->UpdateDateText(this->date_text);
-        this->UpdateBatteryTextAndTopIcons(this->battery_text, this->battery_top_icon, this->battery_charging_top_icon);
+        if(!this->glass_mode){
+            this->UpdateConnectionTopIcon(this->connection_top_icon);
+            this->UpdateTimeText(this->time_mtext);
+            this->UpdateDateText(this->date_text);
+            this->UpdateBatteryTextAndTopIcons(this->battery_text,this->battery_top_icon,this->battery_charging_top_icon);
+        }
         UpdateScreenCaptureBackground(this->entry_menu->IsFocusedEntrySuspended());
         if(IsScreenCaptureResumePending())return;
 
