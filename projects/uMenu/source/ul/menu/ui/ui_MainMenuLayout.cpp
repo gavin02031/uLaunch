@@ -794,7 +794,7 @@ namespace ul::menu::ui {
         this->quick_menu = QuickMenu::New();
         this->Add(this->quick_menu);
         this->SetGlassMode(true);
-        UL_LOG_INFO("GlassNX v0.28: custom HOME layout created and selected");
+        UL_LOG_INFO("GlassNX v0.29: custom HOME layout created and selected");
 
         this->startup_tp = std::chrono::steady_clock::now();
         UL_LOG_INFO("MainMenuLayout created in %lld ms", std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now() - time).count());
@@ -869,6 +869,7 @@ namespace ul::menu::ui {
 
     void MainMenuLayout::SetGlassMode(bool enabled) {
         this->glass_mode = enabled;
+        if(this->glass_shell)this->glass_shell->MarkListDirty();
         this->glass_shell->SetVisible(enabled);
         // The legacy capture must never be composited over GlassNX HOME.
         GetScreenCaptureBackground()->SetVisible(!enabled);
@@ -1064,6 +1065,7 @@ namespace ul::menu::ui {
         if(g_MenuApplication->GetConsumeApplicationRecordReloadNeeded()) {
             // Reload just entry infos
             ReloadApplicationEntryInfos(this->entry_menu->GetEntries());
+            if(this->glass_shell)this->glass_shell->MarkListDirty();
         }
 
         if(g_MenuApplication->GetConsumeApplicationEntryReloadNeeded()) {
@@ -1088,6 +1090,7 @@ namespace ul::menu::ui {
                 g_GlobalSettings.in_verify_app_ids.erase(it);
             }
             ReloadApplicationEntryInfos(this->entry_menu->GetEntries());
+            if(this->glass_shell)this->glass_shell->MarkListDirty();
         }
 
         if(this->glass_mode) {
