@@ -32,6 +32,13 @@ namespace ul::menu::ui {
         int focus = 0;
         int offset = 0;
         int theme = 0;
+        int accent_index=0;
+        bool clock_12h=false;
+        pu::ui::Color AccentColor(pu::ui::Color base) const;
+        void OpenThemeStudio();
+        void ApplyAccent(int index);
+        void ToggleClockFormat();
+        void RenderThemeStudio(Renderer &r);
         int glass = 65;
         int filter = 0;
         int setting_section = 0;
