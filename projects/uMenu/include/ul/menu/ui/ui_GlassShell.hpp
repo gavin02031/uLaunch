@@ -98,7 +98,8 @@ namespace ul::menu::ui {
         bool diagnostics=false;
         std::chrono::steady_clock::time_point frame_tick{},frame_window{},last_diag_log{};
         unsigned frame_count=0,frame_late=0;
-        std::array<unsigned,81> frame_bins{};
+        std::array<unsigned,251> frame_bins{};
+        float render_cpu_ms=0;
         float display_p95=0,display_late=0;
         float frame_ms=0,frame_max=0,display_fps=0,display_max=0;
         std::chrono::steady_clock::time_point transition{};
@@ -153,6 +154,7 @@ namespace ul::menu::ui {
         void ClearMaterials();
         std::map<std::string,pu::sdl2::TextureHandle::Ref> surface_cache;
         unsigned surface_budget=2;
+        size_t surface_bytes=0;
         void Surface(Renderer &r,int x,int y,int w,int h,int radius,pu::ui::Color tint,bool selected=false);
         bool Conservative() const;
         void ToggleSafeMode();
