@@ -22,24 +22,6 @@ namespace ul::menu::ui {
             }
         }
 
-        void OnFinishedSleep() {
-            // Reset and reinitialize audio (force-avoid post-sleep audio stutter in audout)
-            g_MenuApplication->DisposeAllSfx();
-            ul::menu::ui::DisposeAllBgm();
-            pu::audio::Finalize();
-    
-            UL_ASSERT_TRUE(pu::audio::Initialize(MIX_INIT_MP3));
-            g_MenuApplication->LoadBgmSfxForCreatedMenus();
-    
-            // Load lockscreen, if enabled
-            bool lockscreen_enabled;
-            UL_ASSERT_TRUE(g_GlobalSettings.config.GetEntry(cfg::ConfigEntryId::LockscreenEnabled, lockscreen_enabled));
-            if(lockscreen_enabled) {
-                g_MenuApplication->LoadMenu(MenuType::Lockscreen, true);
-            }
-    
-            g_MenuApplication->StartPlayBgm();
-        }
 
     }
 
@@ -193,8 +175,8 @@ namespace ul::menu::ui {
                     }
                     case smi::MenuMessage::FinishedSleep: {
                         this->msg_queue.pop();
-                        OnFinishedSleep();
-                        break;
+                        g_MenuApplication->HandleFinishedSleep();
+                        return;
                     }
                     case smi::MenuMessage::ApplicationRecordsChanged: {
                         g_MenuApplication->NotifyApplicationRecordReloadNeeded();

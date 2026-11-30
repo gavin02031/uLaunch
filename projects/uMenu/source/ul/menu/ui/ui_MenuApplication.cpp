@@ -1,5 +1,6 @@
 #include <ul/menu/ui/ui_MenuApplication.hpp>
 #include <cstdio>
+#include <atomic>
 #include <ul/menu/smi/smi_Commands.hpp>
 
 extern ul::menu::ui::GlobalSettings g_GlobalSettings;
@@ -34,6 +35,7 @@ namespace ul::menu::ui {
     namespace {
 
         std::queue<smi::MenuMessageContext> g_PendingInitialMessageQueue;
+        std::atomic<bool> g_WakePending{false};
         
     }
 
@@ -42,6 +44,8 @@ namespace ul::menu::ui {
     }
 
     void OnMessage(const smi::MenuMessageContext &msg_ctx) {
+        // Wake events bypass the per-layout queue; all UI mutations stay on the render thread.
+        if(msg_ctx.msg==smi::MenuMessage::FinishedSleep){g_WakePending.store(true,std::memory_order_release);return;}
         auto ptr = g_MenuApplication->GetLayout<IMenuLayout>();
         if(ptr == nullptr) {
             UL_LOG_WARN("[MenuApplication] Layout not ready, queuing message of type %d for later processing...", (u32)msg_ctx.msg);
@@ -237,6 +241,7 @@ namespace ul::menu::ui {
             g_PendingInitialMessageQueue.pop();
         }
 
+        this->AddRenderCallback([this](){if(g_WakePending.exchange(false,std::memory_order_acq_rel))this->HandleFinishedSleep();});
         _LOG_SOFAR("done everything");
     }
 
@@ -259,6 +264,30 @@ namespace ul::menu::ui {
         // This might look very ugly, but it is a simple and quick way to exit fast: let uSystem terminate us directly (the OS itself deals with the cleanup)
         // Most importantly, this allows us to exit without cleaning the screen to black when exiting SDL2 stuff (as regular homebrew apps do) so we can do cool transitions with applets/games
         ul::menu::smi::TerminateMenu();
+    }
+
+    void MenuApplication::HandleFinishedSleep(){
+        // No fade-out from the previous HOME frame on wake.
+        this->DisposeAllSfx();
+        ul::menu::ui::DisposeAllBgm();
+        pu::audio::Finalize();
+        UL_ASSERT_TRUE(pu::audio::Initialize(MIX_INIT_MP3));
+        this->LoadBgmSfxForCreatedMenus();
+        bool enabled=false;
+        UL_ASSERT_TRUE(g_GlobalSettings.config.GetEntry(cfg::ConfigEntryId::LockscreenEnabled,enabled));
+        if(enabled){
+            this->ResetFade();
+            this->LoadMenu(MenuType::Lockscreen,false);
+        }else this->StartPlayBgm();
+    }
+
+    void MenuApplication::PrepareSleepScreen(){
+        bool enabled=false;
+        UL_ASSERT_TRUE(g_GlobalSettings.config.GetEntry(cfg::ConfigEntryId::LockscreenEnabled,enabled));
+        if(enabled&&this->loaded_menu!=MenuType::Lockscreen){
+            this->ResetFade();
+            this->LoadMenu(MenuType::Lockscreen,false);
+        }
     }
 
     void MenuApplication::SetBackgroundFade() {

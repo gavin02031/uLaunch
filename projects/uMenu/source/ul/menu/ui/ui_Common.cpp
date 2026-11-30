@@ -292,11 +292,12 @@ namespace ul::menu::ui {
     }
 
     void SleepSystem() {
+        g_MenuApplication->PrepareSleepScreen();
         PushPowerSystemAppletMessage(system::GeneralChannelMessage::Unk_Sleep);
     }
 
     void ShowAboutDialog() {
-        g_MenuApplication->DisplayDialog("GlassNX v0.36", "Native Liquid Glass HOME replacement. Based on XorTroll's uLaunch.\nhttps://github.com/gavin02031/uLaunch/tree/glassnx", { GetLanguageString("ok") }, true);
+        g_MenuApplication->DisplayDialog("GlassNX v0.37", "Native Liquid Glass HOME replacement. Based on XorTroll's uLaunch.\nhttps://github.com/gavin02031/uLaunch/tree/glassnx", { GetLanguageString("ok") }, true);
     }
 
     void ShowSettingsMenu() {

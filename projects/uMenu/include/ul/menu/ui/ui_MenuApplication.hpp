@@ -75,6 +75,8 @@ namespace ul::menu::ui {
             }
 
             void Finalize();
+            void HandleFinishedSleep();
+            void PrepareSleepScreen();
 
             void SetBackgroundFade();
 

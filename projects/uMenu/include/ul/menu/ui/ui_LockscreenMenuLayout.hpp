@@ -7,7 +7,12 @@ namespace ul::menu::ui {
 
     class LockscreenMenuLayout : public IMenuLayout {
         private:
-            bool touch_latched=true,hide_previews=false;
+            bool touch_latched=true,hide_previews=false,unlock_armed=false,clock_12h=false;
+            std::chrono::steady_clock::time_point entered{},next_status{};
+            void RefreshStatus();
+            void RefreshNotifications();
+            GlassSystemPanel::Ref notification_panel;
+            pu::ui::elm::TextBlock::Ref clock_text;
             GlassSystemWallpaper::Ref prism_wallpaper;
             pu::sdl2::TextureHandle::Ref custom_wallpaper;
             pu::ui::elm::TextBlock::Ref info_text;
