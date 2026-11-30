@@ -61,10 +61,169 @@ namespace ul::menu::ui {
         if(auto fp=fopen("sdmc:/glassnx/quality-render","rb")){quality_render=true;fclose(fp);}
         last_conservative=Conservative();}
 
+    GlassShell::~GlassShell(){StopMusic(false);ReleasePrismSound();}
+    unsigned GlassShell::LaunchFlags(u64 id) const{
+        const auto it=launch_prefs.find(id);return it==launch_prefs.end()?0:it->second;
+    }
+    void GlassShell::LaunchTitle(u32 index){
+        auto &all=entries->GetEntries();if(index>=all.size())return;
+        if(!safe_mode&&IsGameEntry(index)&&(LaunchFlags(all[index].app_info.app_id)&2)&&!g_GlobalSettings.IsEntrySuspended(all[index])){
+            if(g_MenuApplication->DisplayDialog("Launch game?",DisplayName(index),{"Play","Cancel"},true)!=0)return;
+        }
+        CloseHub();launch(index);
+    }
+    void GlassShell::ToggleLaunchFlag(unsigned flag){
+        if(!hub_id||(!launch_prefs.count(hub_id)&&launch_prefs.size()>=512))return;
+        const auto next=LaunchFlags(hub_id)^flag;
+        if(next)launch_prefs[hub_id]=next;else launch_prefs.erase(hub_id);
+        SavePreferences();
+    }
+    void GlassShell::RenderGameSettings(Renderer &r){
+        r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
+        const auto idx=HubEntry();if(idx<0){CloseHub();return;}
+        Label(r,"Game customization",100,85,64,1500);
+        Label(r,DisplayName(static_cast<u32>(idx)),100,180,37,1400);
+        Button(r,1510,95,300,80,"B  Back",false,[this](){ReturnGamePage(3);});
+        const auto flags=LaunchFlags(hub_id);
+        const char *names[]={"Artwork Studio","Open from HOME","Launch confirmation","Library category"};
+        const auto cat=title_categories.find(hub_id);
+        const std::string descriptions[]={"Change individual cover and banner",flags&1?"Quick launch":"Game page (default)",flags&2?"Ask before starting a game":"Off",cat==title_categories.end()?"Automatic":cat->second==1?"Game":"App"};
+        for(int i=0;i<4;++i){
+            const int y=290+i*150;
+            FillShape(r,hub_focus==i?AccentColor({52,79,113,255}):pu::ui::Color{29,42,61,255},100,y,1720,130,26);
+            if(hub_focus==i)OutlineShape(r,{225,239,255,235},100,y,1720,130,26);
+            Label(r,names[i],132,y+15,45,1600);Label(r,descriptions[i],132,y+74,30,1600);
+            hits.push_back({100,y,1720,130,[this,i](){hub_focus=i;HubAction(i);}});
+        }
+        Hint(r,100,965,240,"A","Change");Hint(r,370,965,220,"B","Back");
+    }
+    void GlassShell::ReleasePrismSound(){
+        if(!prism_sound)return;
+        int hz=0,ch=0;Uint16 fmt=0;
+        if(prism_channel>=0&&Mix_QuerySpec(&hz,&fmt,&ch)&&Mix_GetChunk(prism_channel)==prism_sound)Mix_HaltChannel(prism_channel);
+        Mix_FreeChunk(prism_sound);prism_sound=nullptr;prism_channel=-1;
+    }
+    void GlassShell::PlayPrismSound(int kind){
+        if(!system_sounds||Conservative())return;
+        int hz=0,ch=0;Uint16 fmt=0;if(!Mix_QuerySpec(&hz,&fmt,&ch))return;
+        if(prism_sound&&prism_channel>=0&&Mix_Playing(prism_channel)&&kind==0)return;
+        ReleasePrismSound();
+        // Original short synthesized tones. WAV is decoded by the existing mixer.
+        constexpr int rate=22050;
+        const int n=kind==2?4400:kind==1?1800:950;
+        std::vector<u8> wav(44+n*2,0);
+        auto put=[&](int off,u32 value,int bytes){for(int i=0;i<bytes;++i)wav[off+i]=static_cast<u8>(value>>(8*i));};
+        auto tag=[&](int off,const char *str){for(int i=0;i<4;++i)wav[off+i]=static_cast<u8>(str[i]);};
+        tag(0,"RIFF");put(4,36+n*2,4);tag(8,"WAVE");tag(12,"fmt ");put(16,16,4);put(20,1,2);put(22,1,2);
+        put(24,rate,4);put(28,rate*2,4);put(32,2,2);put(34,16,2);tag(36,"data");put(40,n*2,4);
+        const double pi=3.141592653589793;
+        for(int i=0;i<n;++i){
+            const double t=double(i)/rate,env=std::min(1.0,double(i)/80.0)*std::pow(1.0-double(i)/n,2.0);
+            const double freq=kind==2?660.0:kind==1?540.0:390.0;
+            const double tone=std::sin(2*pi*freq*t)+.35*std::sin(2*pi*(kind==2?990.0:freq*2)*t);
+            const auto sample=static_cast<std::int16_t>(tone*env*2500.0);
+            put(44+i*2,static_cast<u16>(sample),2);
+        }
+        auto rw=SDL_RWFromConstMem(wav.data(),static_cast<int>(wav.size()));if(!rw)return;
+        prism_sound=Mix_LoadWAV_RW(rw,1);if(!prism_sound)return;
+        prism_channel=Mix_PlayChannel(-1,prism_sound,0);
+    }
+    void GlassShell::ToggleSystemSounds(){
+        system_sounds=!system_sounds;SavePreferences();
+        if(system_sounds)PlayPrismSound(1);else ReleasePrismSound();
+    }
+    void GlassShell::ScanMusic(){
+        music_tracks.clear();music_focus=0;music_error.clear();
+        const auto scan=ul::glassnx::ScanDirectory("sdmc:/glassnx/music");
+        if(scan.error){music_error="Create /glassnx/music and copy your audio files there.";return;}
+        for(const auto &e:scan.entries)if(e.regular){
+            const auto dot=e.name.find_last_of('.');
+            if(dot==std::string::npos)continue;
+            const auto ext=Fold(e.name.substr(dot));
+            if(ext==".mp3"||ext==".wav"||ext==".ogg"||ext==".flac")music_tracks.push_back(e.name);
+        }
+        if(music_tracks.empty())music_error="No supported audio files found.";
+        else if(scan.truncated)music_error="Directory listing limited to 512 entries.";
+    }
+    void GlassShell::OpenMusic(){
+        if(Conservative()){g_MenuApplication->ShowNotification("Close the game and disable Safe Mode to use Music");return;}
+        CloseHub();hub_mode=13;hits.clear();touched=true;ScanMusic();
+    }
+    void GlassShell::StopMusic(bool restore){
+        if(!music_owned&&!music_handle)return;
+        int hz=0,ch=0;Uint16 fmt=0;
+        if(Mix_QuerySpec(&hz,&fmt,&ch)){
+            Mix_HaltMusic();Mix_VolumeMusic(music_previous_volume);
+        }
+        if(music_handle){Mix_FreeMusic(music_handle);music_handle=nullptr;}
+        const bool was_owned=music_owned;music_owned=false;music_current=-1;
+        if(restore&&was_owned&&!Conservative())g_MenuApplication->StartPlayBgm();
+    }
+    void GlassShell::PlayMusicTrack(int index){
+        if(Conservative()||index<0||index>=static_cast<int>(music_tracks.size()))return;
+        int hz=0,ch=0;Uint16 fmt=0;
+        if(!Mix_QuerySpec(&hz,&fmt,&ch)){music_error="Audio device unavailable";return;}
+        if(music_owned&&music_current==index&&Mix_PlayingMusic()){
+            if(Mix_PausedMusic())Mix_ResumeMusic();else Mix_PauseMusic();return;
+        }
+        const auto path=ul::glassnx::JoinSdPath("sdmc:/glassnx/music",music_tracks[index]);
+        if(path.empty())return;
+        auto next=Mix_LoadMUS(path.c_str());if(!next){music_error="Unable to decode this audio file";return;}
+        if(!music_owned){music_previous_volume=Mix_VolumeMusic(-1);music_owned=true;}
+        Mix_HaltMusic();if(music_handle)Mix_FreeMusic(music_handle);
+        music_handle=next;music_current=index;music_focus=index;
+        Mix_VolumeMusic(music_volume*MIX_MAX_VOLUME/100);
+        if(Mix_PlayMusic(music_handle,0)!=0){StopMusic(true);music_error="Unable to play this audio file";return;}
+        music_error.clear();
+    }
+    void GlassShell::MusicInput(u64 down){
+        if(down&HidNpadButton_X){StopMusic(true);return;}
+        if(down&HidNpadButton_Y){StopMusic(true);ScanMusic();return;}
+        if(down&HidNpadButton_A){PlayMusicTrack(music_focus);return;}
+        if(down&(HidNpadButton_Left|HidNpadButton_Right|HidNpadButton_StickLLeft|HidNpadButton_StickLRight)){
+            music_volume=std::clamp(music_volume+((down&(HidNpadButton_Right|HidNpadButton_StickLRight))?5:-5),0,100);
+            if(music_owned)Mix_VolumeMusic(music_volume*MIX_MAX_VOLUME/100);
+            return;
+        }
+        if(music_tracks.empty())return;
+        if(down&HidNpadButton_L)PlayMusicTrack(std::max(0,music_focus-1));
+        else if(down&HidNpadButton_R)PlayMusicTrack(std::min(static_cast<int>(music_tracks.size())-1,music_focus+1));
+        else if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))music_focus=std::max(0,music_focus-1);
+        else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))music_focus=std::min(static_cast<int>(music_tracks.size())-1,music_focus+1);
+    }
+    void GlassShell::RenderMusic(Renderer &r){
+        r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
+        Label(r,"GlassNX Music",100,80,64,1350);
+        Label(r,"Local audio library  /  SD card",100,175,30,1300);
+        Button(r,1510,90,300,80,"B  Back",false,[this](){CloseHub();});
+        const int start=(music_focus/6)*6;
+        for(int i=0;i<6&&start+i<static_cast<int>(music_tracks.size());++i){
+            const int idx=start+i,y=250+i*110;
+            FillShape(r,idx==music_focus?AccentColor({52,79,113,255}):pu::ui::Color{29,42,61,255},100,y,1050,97,22);
+            if(idx==music_focus)OutlineShape(r,{225,239,255,235},100,y,1050,97,22);
+            Label(r,music_tracks[idx],130,y+25,37,920);
+            if(idx==music_current&&music_owned)Label(r,Mix_PausedMusic()?"II":Mix_PlayingMusic()?">":"-",1090,y+32,27,55);
+            hits.push_back({100,y,1050,97,[this,idx](){music_focus=idx;PlayMusicTrack(idx);}});
+        }
+        FillShape(r,{29,42,61,255},1190,250,630,650,32);
+        Glyph(r,"volume",1410,315,180);
+        Label(r,"Now playing",1230,530,45,550);
+        const bool playing=music_owned&&Mix_PlayingMusic();
+        Label(r,playing&&music_current>=0&&music_current<static_cast<int>(music_tracks.size())?music_tracks[music_current]:"No track playing",1230,600,37,550);
+        Label(r,playing?(Mix_PausedMusic()?"Paused":"Playing"):"Stopped",1230,660,30,550);
+        Label(r,"Player volume  "+std::to_string(music_volume)+"%",1230,715,30,550);
+        FillShape(r,{65,78,99,255},1230,762,550,9,4);
+        if(music_volume)FillShape(r,{110,207,162,255},1230,762,550*music_volume/100,9,4);
+        Button(r,1230,800,265,75,playing&&!Mix_PausedMusic()?"Pause":"Play",false,[this](){PlayMusicTrack(music_focus);});
+        Button(r,1515,800,265,75,"Stop",false,[this](){StopMusic(true);});
+        if(!music_error.empty())Label(r,music_error,100,925,30,1710);
+        Hint(r,100,1010,260,"A","Play / pause");Hint(r,380,1010,240,"LR","Tracks");Hint(r,640,1010,260,"X","Stop");Hint(r,920,1010,260,"Y","Refresh");
+        Label(r,"Left / Right: volume",1380,1016,27,440);
+    }
     bool GlassShell::Conservative() const {return safe_mode||g_GlobalSettings.IsSuspended();}
     void GlassShell::ClearMaterials(){materials.clear();material_bytes=0;surface_cache.clear();surface_bytes=0;}
     void GlassShell::PrepareTransition(){
-        CloseFiles();MarkListDirty();shape_cache.clear();shape_bytes=0;
+        StopMusic(false);ReleasePrismSound();CloseFiles();MarkListDirty();shape_cache.clear();shape_bytes=0;
         CloseHub();CloseGallery();keyboard_open=false;keyboard_draft.clear();close_sheet=false;dock_focus=-1;
         liquid_glass.Release();ClearMaterials();texts.clear();custom_icons.clear();banner.reset();hero_frost.reset();banner_checked=false;
         theme_previews.clear();drag_slider=-1;focus_lift=0;focus_velocity=0;nav_velocity=0;dock_lift.fill(0);dock_velocity.fill(0);
@@ -141,8 +300,8 @@ namespace ul::menu::ui {
         const char *PrefsPath() {
             return g_GlobalSettings.ams_is_emummc?"sdmc:/glassnx/glassnx-emu.prefs":"sdmc:/glassnx/glassnx-sys.prefs";
         }
-        constexpr const char *DockShortcutNames[]={"Album","Search","Apps","Library","Lock","Files"};
-        constexpr const char *DockShortcutIcons[]={"album","search","apps","games","lock","folder"};
+        constexpr const char *DockShortcutNames[]={"Album","Search","Apps","Library","Lock","Files","Music"};
+        constexpr const char *DockShortcutIcons[]={"album","search","apps","games","lock","folder","volume"};
         std::string Fold(std::string v) {
             for(auto &c:v)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             return v;
@@ -370,6 +529,7 @@ namespace ul::menu::ui {
     }
     void GlassShell::CloseHub(){
         if(!hub_mode)return;
+        if(hub_mode==13){StopMusic(true);music_tracks.clear();}
         hub_mode=0;hub_focus=0;hub_id=0;power_pending=0;hits.clear();touched=true;
         hub_stats_pending=false;hub_first_played=hub_last_played=0;
         full_capture.reset();media_focus=0;
@@ -400,8 +560,9 @@ namespace ul::menu::ui {
     }
     void GlassShell::OpenEntry(u32 index){
         if(index>=entries->GetEntries().size())return;
-        if(IsGameEntry(index)&&!safe_mode)OpenGamePage(index);
-        else launch(index);
+        if(IsGameEntry(index)&&!safe_mode){
+            if(LaunchFlags(entries->GetEntries()[index].app_info.app_id)&1)LaunchTitle(index);else OpenGamePage(index);
+        }else launch(index);
     }
     void GlassShell::OpenGamePage(u32 index){
         auto &all=entries->GetEntries();
@@ -444,13 +605,14 @@ namespace ul::menu::ui {
     }
     void GlassShell::ObserveAchievements(){
         if(!hub_stats_valid||!EnsureAchievementJournal())return;
-        const auto now=time(nullptr);if(now<=0)return;
+        const auto now=std::time(nullptr);if(now<=0)return;
         const auto prev=achievement_journal.titles.find(hub_id);
         const auto minutes=hub_play_ns/60000000000ULL;
         if(prev!=achievement_journal.titles.end()&&prev->second.observed&&prev->second.minutes>=minutes&&prev->second.launches>=hub_launches&&!achievement_dirty)return;
         const auto newly=achievement_journal.Observe(hub_id,minutes,hub_launches,static_cast<u64>(now));
         achievement_dirty=true;
         if(!SaveAchievementJournal())return;
+        if(newly)PlayPrismSound(2);
         for(unsigned i=0;i<6;++i)if(newly&(1u<<i))
             g_MenuApplication->ShowNotification(std::string("Achievement unlocked: ")+ul::glassnx::AchievementDefs[i].name);
     }
@@ -687,7 +849,6 @@ namespace ul::menu::ui {
         for(unsigned i=0;i<6;++i)if(!((progress&&progress->unlocked[i])||(hub_stats_valid&&earned[i]))){next=std::string("Next: ")+ul::glassnx::AchievementDefs[i].name;break;}
         Label(r,next,984,858,27,820);
         hits.push_back({960,650,884,252,[this](){hub_focus=5;HubAction(5);}});
-        const auto cat=title_categories.find(hub_id);
         const auto compact=[&](int i,int x,int w,const std::string &title){
             const bool sel=hub_focus==i;
             FillShape(r,sel?AccentColor({52,79,113,255}):panel,x,923,w,68,20);
@@ -696,7 +857,7 @@ namespace ul::menu::ui {
             hits.push_back({x,923,w,68,[this,i](){hub_focus=i;HubAction(i);}});
         };
         compact(2,76,360,"Artwork Studio");
-        compact(3,454,530,std::string("Category: ")+(cat==title_categories.end()?"Automatic":cat->second==1?"Game":"App"));
+        compact(3,454,530,"Game customization");
         Label(r,"First played  /  "+HubDate(hub_first_played),1015,943,27,829);
         Hint(r,76,1011,220,"A",hub_focus==0?(suspended?"Resume":"Play"):"Select");
         Hint(r,315,1011,190,"B","Back");Hint(r,520,1011,250,"D","Navigate");Hint(r,790,1011,320,"Y","Refresh stats");
@@ -998,6 +1159,12 @@ namespace ul::menu::ui {
         hub_mode=5;hub_focus=0;hub_id=0;power_pending=0;hits.clear();touched=true;
     }
     void GlassShell::HubAction(int action){
+        if(hub_mode==12){
+            if(action==1)ToggleLaunchFlag(1);else if(action==2)ToggleLaunchFlag(2);
+            else if(action==3){hub_mode=3;hub_focus=0;hits.clear();touched=true;}
+            else if(action==0){const auto idx=HubEntry();if(idx>=0){const auto id=hub_id;const auto name=DisplayName(static_cast<u32>(idx));CloseHub();EditArtwork(id,name);}}
+            return;
+        }
         if(hub_mode==7){if(action<7)ApplyAccent(action);else ToggleClockFormat();return;}
         if(hub_mode==1&&action==4){OpenHubScreens();return;}
         if(hub_mode==1&&action==5){hub_mode=9;hub_focus=0;hits.clear();touched=true;return;}
@@ -1036,7 +1203,7 @@ namespace ul::menu::ui {
         if(idx<0){CloseHub();return;}
         auto &e=entries->GetEntries()[idx];
         const u64 id=hub_id;
-        if(action==0){CloseHub();launch(static_cast<u32>(idx));}
+        if(action==0){LaunchTitle(static_cast<u32>(idx));}
         else if(action==1){
             const auto it=std::find(favorites.begin(),favorites.end(),id);
             if(it!=favorites.end()){favorites.erase(it);g_MenuApplication->ShowNotification("Removed from favorites");}
@@ -1046,12 +1213,13 @@ namespace ul::menu::ui {
         }else if(action==2){
             if(Conservative()){g_MenuApplication->ShowNotification("Close the game and disable Safe Mode to edit artwork");return;}
             const auto name=EntryName(e);CloseHub();EditArtwork(id,name);
-        }else if(action==3){hub_mode=3;hub_focus=0;hits.clear();touched=true;}
+        }else if(action==3){hub_mode=12;hub_focus=0;hits.clear();touched=true;}
         else CloseHub();
     }
     void GlassShell::HubInput(u64 down,pu::ui::TouchPoint touch){
         if(down&HidNpadButton_B){
-            if(hub_mode==3){hub_mode=1;hub_focus=3;hits.clear();touched=true;}
+            if(hub_mode==3){hub_mode=12;hub_focus=3;hits.clear();touched=true;}
+            else if(hub_mode==12)ReturnGamePage(3);
             else if(hub_mode==6)OpenPowerSheet();
             else if(hub_mode==8||hub_mode==9)ReturnGamePage(hub_mode==8?4:5);
             else if(hub_mode==11){full_capture.reset();hub_mode=8;hits.clear();touched=true;}
@@ -1066,6 +1234,7 @@ namespace ul::menu::ui {
                 auto cb=hit.action;cb();return;
             }
         }
+        if(hub_mode==13){MusicInput(down);return;}
         if(hub_mode==11){return;}
         if(hub_mode==10){
             if(down&HidNpadButton_L&&activity_page)--activity_page;
@@ -1123,6 +1292,8 @@ namespace ul::menu::ui {
         if(hub_mode==9){RenderHubMilestones(r);return;}
         if(hub_mode==10){RenderGamingActivity(r);return;}
         if(hub_mode==11){RenderFullCapture(r);return;}
+        if(hub_mode==12){RenderGameSettings(r);return;}
+        if(hub_mode==13){RenderMusic(r);return;}
         r->RenderRectangleFill({11,19,42,145},0,0,1920,1080);
         Surface(r,95,80,1730,920,48,{23,34,61,232});
         const auto row=[&](int i,const std::string &label,const std::string &detail){
@@ -1223,7 +1394,7 @@ namespace ul::menu::ui {
     void GlassShell::RecordLaunch(u64 id) {
         if(!id)return;
         if(EnsureAchievementJournal()){
-            const auto now=time(nullptr);
+            const auto now=std::time(nullptr);
             if(now>0&&achievement_journal.Append(id,static_cast<u64>(now),0)){achievement_dirty=true;SaveAchievementJournal();}
         }
         recent.erase(std::remove(recent.begin(),recent.end(),id),recent.end());
@@ -1236,9 +1407,11 @@ namespace ul::menu::ui {
             theme=std::clamp(t,0,3);glass=std::clamp(g,35,85);blur=std::clamp(b,0,100);motion=m!=0;sort_name=sort!=0;
             for(unsigned i=0;i<count;i++){unsigned long long id=0;if(fscanf(fp,"%llx",&id)!=1)break;if(id)favorites.push_back(static_cast<u64>(id));}
             // Optional trailing field keeps the v1 preference format backwards compatible.
-            int shortcut=0;if(fscanf(fp," Dock %d",&shortcut)==1 && shortcut>=0&&shortcut<6)dock_shortcut=shortcut;
+            int shortcut=0;if(fscanf(fp," Dock %d",&shortcut)==1 && shortcut>=0&&shortcut<7)dock_shortcut=shortcut;
             int accent=0;if(fscanf(fp," Accent %d",&accent)==1&&accent>=0&&accent<=6)accent_index=accent;
             int clock=0;if(fscanf(fp," Clock %d",&clock)==1)clock_12h=clock==1;
+            int sound=0;if(fscanf(fp," Sounds %d",&sound)==1)system_sounds=sound==1;
+            unsigned n=0;if(fscanf(fp," LaunchPrefs %u",&n)==1&&n<=512)for(unsigned i=0;i<n;++i){unsigned long long id=0;unsigned flags=0;if(fscanf(fp,"%llx %u",&id,&flags)!=2)break;if(id&&flags>0&&flags<=3)launch_prefs[static_cast<u64>(id)]=flags;}
         }
         fclose(fp);
     }
@@ -1248,7 +1421,8 @@ namespace ul::menu::ui {
         auto fp=fopen(temp.c_str(),"wb");if(!fp){g_MenuApplication->ShowNotification("Could not save appearance settings");return;}
         bool ok=fprintf(fp,"GlassNX 1 %d %d %d %d %d %u\n",theme,glass,blur,int(motion),int(sort_name),static_cast<unsigned>(favorites.size()))>0;
         for(auto id:favorites)if(fprintf(fp,"%016llx\n",static_cast<unsigned long long>(id))<0)ok=false;
-        if(fprintf(fp,"Dock %d\nAccent %d\nClock %d\n",dock_shortcut,accent_index,int(clock_12h))<0)ok=false;
+        if(fprintf(fp,"Dock %d\nAccent %d\nClock %d\nSounds %d\nLaunchPrefs %u\n",dock_shortcut,accent_index,int(clock_12h),int(system_sounds),static_cast<unsigned>(launch_prefs.size()))<0)ok=false;
+        for(const auto &v:launch_prefs)if(fprintf(fp,"%016llx %u\n",static_cast<unsigned long long>(v.first),v.second)<0)ok=false;
         if(fclose(fp)!=0)ok=false;
         if(ok && rename(temp.c_str(),PrefsPath())==0)return;
         remove(temp.c_str());g_MenuApplication->ShowNotification("Could not save appearance settings");
@@ -1315,7 +1489,7 @@ namespace ul::menu::ui {
         SavePreferences();
     }
     void GlassShell::CycleDockShortcut(){
-        dock_shortcut=(dock_shortcut+1)%6;SavePreferences();
+        dock_shortcut=(dock_shortcut+1)%7;SavePreferences();
     }
     void GlassShell::ApplySearch(const std::string &query){
         // HOME search spans all entries in the current folder; never recurse the SD card.
@@ -1475,6 +1649,7 @@ namespace ul::menu::ui {
                     case 3:SetPage(Page::Library);break;
                     case 4:g_MenuApplication->LoadMenu(MenuType::Lockscreen);break;
                     case 5:OpenFiles();break;
+                    case 6:OpenMusic();break;
                     default:ShowAlbum();break;
                 }break;
             case 3:SetPage(Page::Settings);break;
@@ -2249,7 +2424,8 @@ namespace ul::menu::ui {
                         row("Touchscreen","Tap items to navigate",noop);
                         row("Controller navigation","L/R pages, ZL/ZR Control Center",noop);
                         row("Dock center shortcut",std::string(DockShortcutNames[dock_shortcut])+"  ·  A to change",[this](){CycleDockShortcut();});
-                        row("Rendering profile",quality_render?"Quality (effects enabled)":"Performance (recommended)",[this](){ToggleRenderProfile();});break;
+                        row("Rendering profile",quality_render?"Quality (effects enabled)":"Performance (recommended)",[this](){ToggleRenderProfile();});
+                        row("Prism system sounds",system_sounds?"On":"Off",[this](){ToggleSystemSounds();});break;
                     case 3:
                         row("Wi-Fi",g_GlobalSettings.wireless_lan_enabled?"On":"Off",[this](){ToggleRadio(true);});
                         row("Bluetooth",g_GlobalSettings.bluetooth_enabled?"On":"Off",[this](){ToggleRadio(false);});
@@ -2289,7 +2465,7 @@ namespace ul::menu::ui {
                             else {remove("sdmc:/glassnx/titles.tsv.tmp");g_MenuApplication->ShowNotification("Title export failed");}
                         });break;
                     case 7:
-                        row("GlassNX","Version 0.35",[](){ShowAboutDialog();});
+                        row("GlassNX","Version 0.36",[](){ShowAboutDialog();});
                         row("Backend","Based on XorTroll's uLaunch",noop);
                         row("Safe rendering",safe_mode?"Enabled":"Disabled",[this](){ToggleSafeMode();});
                         row("Enhanced GPU glass",enhanced_glass?(quality_render?"Enabled (experimental)":"Inactive in Performance"):"Disabled",[this](){ToggleEnhancedGlass();});
@@ -2344,6 +2520,8 @@ namespace ul::menu::ui {
         }
     }
     void GlassShell::HandleInput(u64 down,pu::ui::TouchPoint touch) {
+        if(hub_mode!=13){if(down&(HidNpadButton_A|HidNpadButton_B))PlayPrismSound(1);
+        else if(down&(HidNpadButton_Up|HidNpadButton_Down|HidNpadButton_Left|HidNpadButton_Right|HidNpadButton_L|HidNpadButton_R))PlayPrismSound(0);}
         if(files_open){FilesInput(down,touch);return;}
         if(gallery.active){GalleryInput(down,touch);return;}
         if(hub_mode){HubInput(down,touch);return;}
@@ -2373,7 +2551,7 @@ namespace ul::menu::ui {
         }
         if(down&HidNpadButton_Minus){legacy();return;}
         if(down&(HidNpadButton_ZL|HidNpadButton_ZR)){if(page==Page::Control)Back();else SetPage(Page::Control);return;}
-        if(down&HidNpadButton_Plus){if(page==Page::Notifications)Back();else SetPage(Page::Notifications);return;}
+        if((down&HidNpadButton_Plus)&&page!=Page::Apps){if(page==Page::Notifications)Back();else SetPage(Page::Notifications);return;}
         if(down&HidNpadButton_B){if(dock_focus>=0){dock_focus=-1;return;}Back();return;}
         if(page==Page::Notifications) {
             if(down&(HidNpadButton_Up|HidNpadButton_StickLUp)){ScrollAlerts(-1);return;}
@@ -2407,6 +2585,7 @@ namespace ul::menu::ui {
             }else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown)){dock_focus=0;return;}
         }
         if(page==Page::Apps&&(down&HidNpadButton_StickL)){OpenFiles();return;}
+        if(page==Page::Apps&&(down&HidNpadButton_Plus)){OpenMusic();return;}
         if((page==Page::Home||page==Page::Library) && (down&HidNpadButton_StickL)){if(dock_focus<0)ToggleFavorite();return;}
         if(page==Page::Settings && (down&HidNpadButton_X)){SetTheme((theme+1)%4);return;}
         if(page==Page::Settings&&setting_section==0&&focus<2&&(down&(HidNpadButton_Left|HidNpadButton_Right|HidNpadButton_StickLLeft|HidNpadButton_StickLRight))){
@@ -2483,7 +2662,7 @@ namespace ul::menu::ui {
         }
         UpdateMotion();FrameDiagnostics();ReadStatus();
         if(hub_mode==1&&hub_stats_pending)ReadHubStats();
-        if(hub_mode==1||hub_mode==8||hub_mode==9||hub_mode==10||hub_mode==11){
+        if(hub_mode==1||hub_mode==8||hub_mode==9||hub_mode==10||hub_mode==11||hub_mode==12||hub_mode==13){
             if(liquid_glass.IsReady())liquid_glass.Release();
             RenderHub(r);return;
         }
@@ -2599,7 +2778,7 @@ namespace ul::menu::ui {
                     Surface(r,380,445,300,78,38,{144,62,96,180});
                     Hint(r,400,465,260,"X","Close game");
                     hits.push_back({380,445,300,78,[this](){OpenCloseSheet();}});
-                } else if(IsGameEntry(idx))Button(r,380,445,300,78,"Quick play",false,[this,idx](){launch(idx);});
+                } else if(IsGameEntry(idx))Button(r,380,445,300,78,"Quick play",false,[this,idx](){LaunchTitle(idx);});
             } else {
                 Label(r,"Your home awaits",112,245,64);
                 Label(r,"Add games and organize your collection.",112,355,30);
@@ -2629,7 +2808,7 @@ namespace ul::menu::ui {
             Label(r,all_entries?"Search results":games?"Game Library":"App Library",70,125,64);
             Label(r,all_entries?std::to_string(list.size())+" matches in this folder":games?"Your collection":"Homebrew, media and utilities",72,208,30);
             IconButton(r,1410,145,435,76,"search",search.empty()?"Search":search,false,[this](){Search();});
-            if(!games)IconButton(r,750,145,285,76,"folder","Files",false,[this](){OpenFiles();});
+            if(!games){IconButton(r,750,145,285,76,"folder","Files",false,[this](){OpenFiles();});IconButton(r,1050,145,345,76,"volume","Music",false,[this](){OpenMusic();});}
             const char *gameTabs[]={"All Games","Favorites","Collections","Recently Played"};
             const char *appTabs[]={"Apps","Homebrew","Tools","Media"};
             if(!games)for(int i=0;i<4;i++)Button(r,70+i*347,275,330,75,games?gameTabs[i]:appTabs[i],filter==i,[this,i](){filter=i;focus=offset=0;});
