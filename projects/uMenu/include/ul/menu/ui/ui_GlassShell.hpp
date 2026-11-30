@@ -56,6 +56,12 @@ namespace ul::menu::ui {
         void LoadCategories();
         bool SaveCategories();
         void TitleOptions();
+        bool IsGameEntry(u32 index);
+        void OpenEntry(u32 index);
+        void OpenGamePage(u32 index);
+        u64 hub_last_played=0,hub_first_played=0;
+        bool hub_stats_pending=false;
+        std::string HubDate(u64 timestamp) const;
         // Native Game Hub and collection overview; never retain raw entry pointers.
         int hub_mode=0,hub_focus=0,power_pending=0;
         void OpenPowerSheet();
