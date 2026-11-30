@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cctype>
 #include <tuple>
+#include <ctime>
 #include <switch/services/pdm.h>
 #include <switch/services/capsa.h>
 #include <sys/statvfs.h>
@@ -370,7 +371,41 @@ namespace ul::menu::ui {
     void GlassShell::CloseHub(){
         if(!hub_mode)return;
         hub_mode=0;hub_focus=0;hub_id=0;power_pending=0;hits.clear();touched=true;
+        hub_stats_pending=false;hub_first_played=hub_last_played=0;
         hub_stats_valid=false;hub_play_ns=hub_launches=0;hub_screens.clear();hub_thumbnails={};hub_album_partial=hub_album_available=false;hub_screen_page=0;
+    }
+    bool GlassShell::IsGameEntry(u32 index){
+        auto &all=entries->GetEntries();
+        if(index>=all.size()||!all[index].Is<EntryType::Application>())return false;
+        auto &e=all[index];
+        const auto name=Fold(DisplayName(index));
+            // Installed forwarders can be reported as applications by Horizon.
+            // Keep known utilities out of the game shelf; never hide unknown titles.
+            auto utility_name=name;
+            // Some forwarders include a stylized accent or surrounding whitespace.
+            const auto first=utility_name.find_first_not_of(" \t\r\n");
+            if(first!=std::string::npos)utility_name=utility_name.substr(first,utility_name.find_last_not_of(" \t\r\n")-first+1);
+            bool utility=e.Is<EntryType::Application>() &&
+                (utility_name=="sphaira" || utility_name=="sphaíra" || utility_name=="sphaïra" || utility_name=="sphaîra" || utility_name=="sphaira menu" || name=="switchdrop" || name=="opennow" || name=="horizon" ||
+                 name=="youtube tv" || name=="youtube" || name=="streamfin" || name=="glassnx manager" || name=="umanager" || name=="hbmenu" || name=="homebrew menu");
+            if(e.Is<EntryType::Application>()) {
+                const auto it=title_categories.find(e.app_info.app_id);
+                if(it!=title_categories.end())utility=it->second==2;
+            }
+            const bool game=e.Is<EntryType::Application>()&&!utility;
+
+        return game;
+    }
+    void GlassShell::OpenEntry(u32 index){
+        if(index>=entries->GetEntries().size())return;
+        if(IsGameEntry(index)&&!safe_mode)OpenGamePage(index);
+        else launch(index);
+    }
+    void GlassShell::OpenGamePage(u32 index){
+        auto &all=entries->GetEntries();
+        if(index>=all.size()||!all[index].Is<EntryType::Application>())return;
+        CloseHub();hub_id=all[index].app_info.app_id;hub_mode=1;hub_focus=0;dock_focus=-1;
+        hub_stats_pending=!safe_mode;hits.clear();touched=true;
     }
     void GlassShell::TitleOptions(){
         const auto list=List();
@@ -379,10 +414,10 @@ namespace ul::menu::ui {
         if(!e.Is<EntryType::Application>()){
             g_MenuApplication->ShowNotification("Game Hub is available for installed titles.");return;
         }
-        hub_id=e.app_info.app_id;hub_mode=1;hub_focus=0;hits.clear();touched=true;
-        ReadHubStats();
+        OpenGamePage(list[focus]);
     }
     void GlassShell::ReadHubStats(){
+        hub_stats_pending=false;hub_first_played=hub_last_played=0;
         hub_stats_valid=false;hub_play_ns=hub_launches=0;
         if(!hub_id||safe_mode)return;
         const auto uid=g_GlobalSettings.system_status.selected_user;
@@ -393,17 +428,26 @@ namespace ul::menu::ui {
             pdmqryExit();
             if(R_SUCCEEDED(rc)&&stats.program_id==hub_id){
                 hub_play_ns=stats.playtime;hub_launches=stats.total_launches;hub_stats_valid=true;
+                hub_first_played=stats.first_timestamp_user;hub_last_played=stats.last_timestamp_user;
             }
         }
         // Some HOME configurations deny pdm:qry; try the per-user applet API.
-        if(!hub_stats_valid){
+        if(!hub_stats_valid&&appletGetAppletType()==AppletType_Application){
             PdmApplicationPlayStatistics stats{};s32 count=0;const u64 id=hub_id;
             if(R_SUCCEEDED(appletQueryApplicationPlayStatisticsByUid(uid,&stats,&id,1,&count))&&count==1&&stats.application_id==id){
                 hub_play_ns=stats.playtime;hub_launches=stats.total_launches;hub_stats_valid=true;
             }
         }
     }
+    std::string GlassShell::HubDate(u64 timestamp) const{
+        if(!timestamp||timestamp>253402300799ULL)return "Unavailable";
+        const time_t t=static_cast<time_t>(timestamp);struct tm value{};
+        if(!gmtime_r(&t,&value))return "Unavailable";
+        char out[32]={};if(!strftime(out,sizeof(out),"%b %d, %Y",&value))return "Unavailable";
+        return out;
+    }
     std::string GlassShell::HubPlaytime() const{
+        if(hub_stats_pending)return "Loading...";
         if(!hub_stats_valid)return "Unavailable";
         const auto minutes=hub_play_ns/60000000000ULL;
         if(minutes==0&&hub_play_ns>0)return "Under 1 min";
@@ -479,9 +523,10 @@ namespace ul::menu::ui {
         Button(r,1510,110,275,75,"B  Back",false,[this](){CloseHub();});
         const auto option=[&](int i,int x,int y,int w,int h,const std::string &title,const std::string &detail){
             const bool sel=hub_focus==i;
-            Surface(r,x,y,w,h,26,sel?AccentColor({79,117,175,235}):pu::ui::Color{43,58,91,210},sel);
-            Label(r,title,x+23,y+12,37,w-46);
-            if(!detail.empty())Label(r,detail,x+23,y+59,27,w-46);
+            Surface(r,x,y,w,h,26,i==0?pu::ui::Color{48,115,92,245}:sel?AccentColor({79,117,175,235}):pu::ui::Color{43,58,91,210},sel);
+            if(i==0){Glyph(r,"play",x+20,y+22,48);Label(r,title,x+90,y+12,42,w-110);}
+            else Label(r,title,x+23,y+12,37,w-46);
+            if(!detail.empty())Label(r,detail,x+(i==0?90:23),y+59,27,w-(i==0?110:46));
             hits.push_back({x,y,w,h,[this,i](){hub_focus=i;HubAction(i);}});
         };
         option(0,115,520,375,112,suspended?"Resume":"Play","Open game");
@@ -493,14 +538,15 @@ namespace ul::menu::ui {
         Label(r,hub_stats_valid?std::to_string(hub_launches):"Unavailable",950,575,37,345);
         option(1,1340,520,465,112,Favorite(hub_id)?"Favorited":"Add favorite","Collection shortcut");
         option(4,115,652,535,122,"Screenshots","Your Switch Album");
-        option(5,670,652,535,122,"Achievements","Local activity milestones");
+        const auto hours=hub_play_ns/3600000000000ULL;
+        const int earned=int(hub_launches>=1)+int(hub_launches>=5)+int(hub_launches>=20)+int(hours>=1)+int(hours>=10)+int(hours>=50);
+        option(5,670,652,535,122,"Achievements",hub_stats_valid?std::to_string(earned)+" / 6 milestones earned":"Local activity milestones");
         option(2,1225,652,580,122,"Artwork Studio","Cover and hero art");
         const auto cat=title_categories.find(hub_id);
         option(3,115,794,535,100,"Library category",cat==title_categories.end()?"Automatic":cat->second==1?"Game":"App");
-        char hex[24]={};snprintf(hex,sizeof(hex),"%016llx",static_cast<unsigned long long>(hub_id));
-        Label(r,std::string("Title ID  ")+hex,690,806,27,1090);
-        Label(r,hub_stats_valid?"Statistics from selected Nintendo profile":"Play history unavailable from system",690,854,27,1090);
-        Hint(r,115,938,190,"A","Select");Hint(r,330,938,180,"B","Back");Hint(r,535,938,270,"D","Navigate");Hint(r,835,938,310,"Y","Refresh stats");
+        Label(r,"Last played  /  "+HubDate(hub_last_played),690,806,30,1090);
+        Label(r,"First played  /  "+HubDate(hub_first_played),690,854,27,1090);
+        Hint(r,115,938,190,"A",hub_focus==0?(suspended?"Resume":"Play"):"Select");Hint(r,330,938,180,"B","Back");Hint(r,535,938,270,"D","Navigate");Hint(r,835,938,310,"Y","Refresh stats");
     }
     void GlassShell::RenderHubScreens(Renderer &r){
         Surface(r,95,80,1730,920,48,{23,34,61,232});
@@ -1354,20 +1400,8 @@ namespace ul::menu::ui {
             if(e.Is<EntryType::Invalid>())continue;
             const auto name=Fold(cached_names[i]);
             if(!needle.empty() && name.find(needle)==std::string::npos)continue;
-            // Installed forwarders can be reported as applications by Horizon.
-            // Keep known utilities out of the game shelf; never hide unknown titles.
-            auto utility_name=name;
-            // Some forwarders include a stylized accent or surrounding whitespace.
-            const auto first=utility_name.find_first_not_of(" \t\r\n");
-            if(first!=std::string::npos)utility_name=utility_name.substr(first,utility_name.find_last_not_of(" \t\r\n")-first+1);
-            bool utility=e.Is<EntryType::Application>() &&
-                (utility_name=="sphaira" || utility_name=="sphaíra" || utility_name=="sphaïra" || utility_name=="sphaîra" || utility_name=="sphaira menu" || name=="switchdrop" || name=="opennow" || name=="horizon" ||
-                 name=="youtube tv" || name=="youtube" || name=="streamfin" || name=="glassnx manager" || name=="umanager" || name=="hbmenu" || name=="homebrew menu");
-            if(e.Is<EntryType::Application>()) {
-                const auto it=title_categories.find(e.app_info.app_id);
-                if(it!=title_categories.end())utility=it->second==2;
-            }
-            const bool game=e.Is<EntryType::Application>()&&!utility;
+            const bool game=IsGameEntry(i);
+            const bool utility=e.Is<EntryType::Application>()&&!game;
             if(page==Page::Library&&filter==4){result.push_back(i);continue;}
             if(page==Page::Apps) {
                 if((filter==0 && (e.Is<EntryType::Homebrew>()||e.IsSpecial()||utility)) ||
@@ -1843,7 +1877,7 @@ namespace ul::menu::ui {
             if(it==list.end())return;
             const int next=static_cast<int>(it-list.begin());
             if(next!=focus||from_dock){focus=next;return;}
-            launch(index);
+            OpenEntry(index);
         }});
     }
     void GlassShell::ToggleRadio(bool wifi) {
@@ -2005,7 +2039,7 @@ namespace ul::menu::ui {
                             else {remove("sdmc:/glassnx/titles.tsv.tmp");g_MenuApplication->ShowNotification("Title export failed");}
                         });break;
                     case 7:
-                        row("GlassNX","Version 0.32",[](){ShowAboutDialog();});
+                        row("GlassNX","Version 0.33",[](){ShowAboutDialog();});
                         row("Backend","Based on XorTroll's uLaunch",noop);
                         row("Safe rendering",safe_mode?"Enabled":"Disabled",[this](){ToggleSafeMode();});
                         row("Enhanced GPU glass",enhanced_glass?(quality_render?"Enabled (experimental)":"Inactive in Performance"):"Disabled",[this](){ToggleEnhancedGlass();});
@@ -2053,7 +2087,7 @@ namespace ul::menu::ui {
     void GlassShell::Activate() {
         if(page==Page::Home || page==Page::Library || page==Page::Apps) {
             auto list=List();
-            if(focus>=0 && focus<static_cast<int>(list.size()))launch(list[focus]);
+            if(focus>=0 && focus<static_cast<int>(list.size()))OpenEntry(list[focus]);
         } else {
             auto choices=Choices();
             if(focus>=0 && focus<static_cast<int>(choices.size()))choices[focus].action();
@@ -2198,7 +2232,8 @@ namespace ul::menu::ui {
             if(!conservative)next_metrics={};
         }
         UpdateMotion();FrameDiagnostics();ReadStatus();
-        if(files_open||hub_mode==7||hub_mode==8||hub_mode==9){
+        if(hub_mode==1&&hub_stats_pending)ReadHubStats();
+        if(files_open||hub_mode==1||hub_mode==3||hub_mode==7||hub_mode==8||hub_mode==9){
             Picture(r,ActiveWallpaper(),0,0,1920,1080);
             const auto tint=WallpaperTint();if(tint.a)r->RenderRectangleFill(tint,0,0,1920,1080);
             if(files_open)RenderFiles(r);else if(hub_mode==7)RenderThemeStudio(r);else RenderHub(r);
@@ -2305,12 +2340,12 @@ namespace ul::menu::ui {
                 }else Label(r,"SELECTED GAME",122,310,27);
                 Label(r,DisplayName(idx),122,350,45,610);
                 Label(r,suspended?"Suspended":(e.Is<EntryType::Application>() && std::find(recent.begin(),recent.end(),e.app_info.app_id)!=recent.end()?"Recently played":"Ready to play"),122,410,27,610);
-                Button(r,112,445,250,78,suspended?"Resume":"Play",true,[this,idx](){launch(idx);});
+                Button(r,112,445,250,78,IsGameEntry(idx)&&!safe_mode?"Open":suspended?"Resume":"Play",true,[this,idx](){OpenEntry(idx);});
                 if(suspended) {
                     Surface(r,380,445,300,78,38,{144,62,96,180});
                     Hint(r,400,465,260,"X","Close game");
                     hits.push_back({380,445,300,78,[this](){OpenCloseSheet();}});
-                } else Button(r,380,445,300,78,"Game Hub",false,[this](){TitleOptions();});
+                } else if(IsGameEntry(idx))Button(r,380,445,300,78,"Quick play",false,[this,idx](){launch(idx);});
             } else {
                 Label(r,"Your home awaits",112,245,64);
                 Label(r,"Add games and organize your collection.",112,355,30);
@@ -2318,7 +2353,7 @@ namespace ul::menu::ui {
             }
             Label(r,"Game shelf",75,600,37);
             if(dock_focus>=0){Hint(r,385,599,160,"A","Open");Hint(r,555,599,190,"UP","Games");Hint(r,755,599,180,"B","Back");}
-            else {Hint(r,385,599,260,"RS","Game Hub");Hint(r,660,599,200,"DOWN","Dock");}
+            else {Hint(r,385,599,260,"A","Game page");Hint(r,660,599,200,"DOWN","Dock");}
             Surface(r,1000,590,240,52,24,{29,32,79,62});
             Hint(r,1012,597,215,"Y","Search");
             hits.push_back({1000,590,240,52,[this](){dock_focus=-1;Search();}});
@@ -2368,7 +2403,7 @@ namespace ul::menu::ui {
             }
             if(all_entries){Hint(r,70,1000,290,"Y","Clear search");Hint(r,380,1000,280,"X","Edit search");Hint(r,680,1000,220,"B","Home");Hint(r,920,1000,200,"A","Open");}
             else {Hint(r,70,1000,240,"LR","Pages");Hint(r,320,1000,190,"Y","Filter");Hint(r,520,1000,190,"X","Search");
-                if(games){Hint(r,720,1000,240,"LS","Favorite");Hint(r,980,1000,240,"RS","Game Hub");Hint(r,1240,1000,200,"A","Open");}
+                if(games){Hint(r,720,1000,240,"LS","Favorite");Hint(r,980,1000,300,"A","Game page");}
                 else {Hint(r,720,1000,240,"RS","Game Hub");Hint(r,980,1000,200,"A","Open");Hint(r,1200,1000,240,"LS","Files");}
             }
             if(static_cast<int>(list.size())>capacity)Label(r,std::to_string(offset/capacity+1)+"/"+std::to_string((list.size()+capacity-1)/capacity),1720,1005,30);
