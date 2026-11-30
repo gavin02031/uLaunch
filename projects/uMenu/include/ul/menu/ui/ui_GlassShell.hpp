@@ -4,6 +4,7 @@
 #include <array>
 #include <memory>
 #include <ul/glassnx/FileBrowser.hpp>
+#include <ul/glassnx/AchievementJournal.hpp>
 #include <ul/menu/ui/ui_ArtworkClient.hpp>
 #include <ul/menu/ui/ui_LiquidGlass.hpp>
 
@@ -86,6 +87,19 @@ namespace ul::menu::ui {
         std::vector<CapsAlbumFileId> hub_screens;
         std::array<pu::sdl2::TextureHandle::Ref,4> hub_thumbnails{};
         size_t hub_screen_page=0;
+        ul::glassnx::AchievementJournal achievement_journal;
+        std::string achievement_path;
+        bool achievement_ready=false,achievement_dirty=false;
+        size_t activity_page=0,media_focus=0;
+        pu::sdl2::TextureHandle::Ref full_capture;
+        bool EnsureAchievementJournal();
+        void ObserveAchievements();
+        bool SaveAchievementJournal();
+        const ul::glassnx::TitleProgress *HubProgress() const;
+        void RenderGamingActivity(Renderer &r);
+        void OpenGamingActivity();
+        void OpenCapture(size_t index);
+        void RenderFullCapture(Renderer &r);
         void ReadHubStats();
         void OpenHubScreens();
         void LoadHubThumbnails();
