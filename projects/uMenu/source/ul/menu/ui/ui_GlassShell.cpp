@@ -2367,7 +2367,7 @@ namespace ul::menu::ui {
     }
     void GlassShell::OpenControlCenter(){
         CloseHub();CloseFiles();CloseGallery();keyboard_open=false;close_sheet=false;drag_slider=-1;
-        SetPage(Page::Control);hits.clear();touched=true;RefreshClocks();
+        if(page==Page::Control)RefreshClocks();else SetPage(Page::Control);hits.clear();touched=true;
     }
     void GlassShell::RefreshClocks(){
         clock_available=false;clock_enabled=false;clock_title=0;clock_profile=0;clock_soc=0;
@@ -2413,7 +2413,7 @@ namespace ul::menu::ui {
         Label(r,"Performance",100,80,64,1200);Button(r,1500,90,310,80,"B  Back",false,[this](){CloseHub();});
         const char *profiles[]={"Handheld","Charging","USB charging","Official charger","Docked"};
         char title[40]{};snprintf(title,sizeof(title),"%016llx",static_cast<unsigned long long>(clock_title));
-        Label(r,clock_available?std::string("Title ")+title+"  /  "+profiles[clock_profile]:"sys-clk not connected",100,174,30,1700);
+        Label(r,clock_available?std::string("Profile target ")+title+"  /  "+profiles[clock_profile]:"sys-clk not connected",100,174,30,1700);
         const char *modules[]={"CPU","GPU","Memory"};
         for(int i=0;i<3;++i){
             const int x=100+i*580;
@@ -2434,7 +2434,7 @@ namespace ul::menu::ui {
         }
         Label(r,clock_soc?"SoC temperature: "+std::to_string(clock_soc/1000)+" C":"SoC temperature unavailable",100,750,35,1600);
         Label(r,clock_error.empty()?"Changes affect this title and power profile only.":clock_error,100,820,32,1700);
-        Label(r,"Actual clocks may be limited by sys-clk. Refresh after applying.",100,875,27,1700);
+        Label(r,"Readouts are system-wide; sys-clk may cap clocks. Y refreshes.",100,875,27,1700);
         Hint(r,100,980,230,"A","Apply");Hint(r,350,980,230,"B","Back");Hint(r,600,980,260,"Y","Refresh");
     }
     void GlassShell::ReadMetrics() {
@@ -2609,7 +2609,7 @@ namespace ul::menu::ui {
                {540,485,195,190,"Lock","",[](){g_MenuApplication->LoadMenu(MenuType::Lockscreen);}},
                {100,770,635,175,"Notifications","Recent alerts",[this](){SetPage(Page::Notifications);}},
                {1310,630,510,100,"System settings","",[](){ShowSettingsMenu();}},
-               {1310,440,510,165,"Performance",clock_available?"CPU / GPU / Memory":"Connect sys-clk",[this](){OpenClockPanel();}}};
+               {1310,480,510,125,"Performance",clock_available?"CPU / GPU / Memory":"Connect sys-clk",[this](){OpenClockPanel();}}};
         } else if(page==Page::Notifications) {
             c={{430,905,510,90,"Clear alerts","",[this](){
                    hub_mode=4;hub_focus=0;hub_id=0;hits.clear();touched=true;

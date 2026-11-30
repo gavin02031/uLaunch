@@ -3,6 +3,7 @@
 #include <array>
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 // sys-clk API v4 wire ABI, independently wrapped from the upstream public IPC
 // specification: retronx-team/sys-clk common/include/sysclk/{ipc,clock_manager,board}.h.
 // Original interface: Beer-Ware license, p-sam, natinusala, m4x.

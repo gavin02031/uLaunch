@@ -1,7 +1,7 @@
 #pragma once
 namespace ul::glassnx {
     inline constexpr const char *Name="GlassNX";
-    inline constexpr const char *Version="0.37";
+    inline constexpr const char *Version="0.38";
     inline constexpr const char *System="GlassNX Core";
     inline constexpr const char *Loader="GlassNX Launch Runtime";
     inline constexpr const char *Home="GlassNX Home";
