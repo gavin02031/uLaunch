@@ -1,7 +1,12 @@
 
 name: Build GlassNX HOME
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [glassnx]
+  pull_request:
+    branches: [glassnx]
+  workflow_dispatch:
 
 jobs:
   uLaunch:
@@ -23,9 +28,15 @@ jobs:
     - name: Set workspace permissions
       run: chmod 777 -R "$GITHUB_WORKSPACE"
     
-    - name: Prepare master libnx
+    - name: Prepare pinned libnx SDK
+      env:
+        LIBNX_REVISION: b156b4774fb2df7b93402169509266da7547fc4c
       run: |
-        git clone https://github.com/switchbrew/libnx
+        git init libnx
+        git -C libnx remote add origin https://github.com/switchbrew/libnx
+        git -C libnx fetch --depth=1 origin "$LIBNX_REVISION"
+        git -C libnx checkout --detach FETCH_HEAD
+        test "$(git -C libnx rev-parse HEAD)" = "$LIBNX_REVISION"
         make -C libnx/
         cp -r libnx/nx/external/bsd/include libnx/nx
     
