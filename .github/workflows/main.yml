@@ -9,7 +9,7 @@ jobs:
     container: devkitpro/devkita64:latest
 
     steps:
-    - uses: actions/checkout@master
+    - uses: actions/checkout@v4
       with:
         submodules: recursive
 
@@ -49,7 +49,7 @@ jobs:
         unzip -t GlassNX-v0.33.zip
         python3 tools/check_glassnx_package.py GlassNX-v0.33.zip
         
-    - uses: actions/upload-artifact@master
+    - uses: actions/upload-artifact@v4
       with:
         name: GlassNX-v0.33
         path: GlassNX-v0.33.zip
@@ -68,7 +68,17 @@ jobs:
           $(sdl2-config --cflags --libs) -o /tmp/liquid-glass-smoke
         SDL_VIDEODRIVER=offscreen /tmp/liquid-glass-smoke
 
-    - name: Validate cached UI shape raster\n      run: |\n        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/shape_raster.cpp -o /tmp/glassnx-shape-test\n        /tmp/glassnx-shape-test\n\n    - name: Validate read-only Files browser helpers\n      run: |\n        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/file_browser.cpp -o /tmp/glassnx-files-test\n        /tmp/glassnx-files-test\n\n    - name: Validate artwork dimensions and cropping
+    - name: Validate cached UI shape raster
+      run: |
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/shape_raster.cpp -o /tmp/glassnx-shape-test
+        /tmp/glassnx-shape-test
+
+    - name: Validate read-only Files browser helpers
+      run: |
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/file_browser.cpp -o /tmp/glassnx-files-test
+        /tmp/glassnx-files-test
+
+    - name: Validate artwork dimensions and cropping
       run: |
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/artwork.cpp $(pkg-config --cflags --libs sdl2 SDL2_image) -o /tmp/glassnx-artwork-test
         /tmp/glassnx-artwork-test
