@@ -420,7 +420,7 @@ namespace ul::menu::ui {
     }
     bool GlassShell::EnsureAchievementJournal(){
         const auto uid=g_GlobalSettings.system_status.selected_user;
-        if(!accountUidIsValid(&uid)||safe_mode)return false;
+        if(!accountUidIsValid(&uid)||safe_mode){achievement_ready=false;achievement_path.clear();achievement_journal={};achievement_dirty=false;return false;}
         char path[180]{};
         snprintf(path,sizeof(path),"%s.achievements.%016llx%016llx",PrefsPath(),static_cast<unsigned long long>(uid.uid[0]),static_cast<unsigned long long>(uid.uid[1]));
         if(achievement_path==path)return achievement_ready;
@@ -445,7 +445,10 @@ namespace ul::menu::ui {
     void GlassShell::ObserveAchievements(){
         if(!hub_stats_valid||!EnsureAchievementJournal())return;
         const auto now=time(nullptr);if(now<=0)return;
-        const auto newly=achievement_journal.Observe(hub_id,hub_play_ns/60000000000ULL,hub_launches,static_cast<u64>(now));
+        const auto prev=achievement_journal.titles.find(hub_id);
+        const auto minutes=hub_play_ns/60000000000ULL;
+        if(prev!=achievement_journal.titles.end()&&prev->second.observed&&prev->second.minutes>=minutes&&prev->second.launches>=hub_launches&&!achievement_dirty)return;
+        const auto newly=achievement_journal.Observe(hub_id,minutes,hub_launches,static_cast<u64>(now));
         achievement_dirty=true;
         if(!SaveAchievementJournal())return;
         for(unsigned i=0;i<6;++i)if(newly&(1u<<i))
@@ -649,7 +652,7 @@ namespace ul::menu::ui {
         const bool shot_focus=hub_focus==4,achievement_focus=hub_focus==5;
         FillShape(r,shot_focus?AccentColor({48,67,96,255}):panel,76,650,860,252,28);
         if(shot_focus)OutlineShape(r,{225,239,255,235},76,650,860,252,28);
-        Label(r,"Screenshots",100,669,37,595);
+        Label(r,"Media gallery",100,669,37,595);
         Label(r,hub_album_checked?(hub_album_available?std::to_string(hub_screens.size())+(hub_album_partial?" found (partial)":" captures"):"Album unavailable"):"Open gallery",620,681,27,285,false);
         // Right-side prompt is aligned within the panel instead of over the art.
         if(!hub_album_checked){
@@ -658,7 +661,7 @@ namespace ul::menu::ui {
             Label(r,"Open to load this game's Album screenshots.",186,798,27,710);
         }else if(hub_screens.empty()){
             Glyph(r,"album",104,747,64);
-            Label(r,hub_album_available?"No screenshots found":"Album unavailable",186,742,37,710);
+            Label(r,hub_album_available?"No captures found":"Album unavailable",186,742,37,710);
             Label(r,"Open the gallery to check again.",186,798,27,710);
         }else{
             for(size_t i=0;i<3&&i<hub_screens.size();++i){
@@ -760,7 +763,7 @@ namespace ul::menu::ui {
             Label(r,std::to_string(hub_screen_page+1)+"/"+std::to_string((count+3)/4),975,923,27,120);
         }
         Button(r,155,899,490,70,"X  Open system Album",false,[this](){CloseHub();ShowAlbum();});
-        Hint(r,665,915,240,"LR","Pages");
+        Hint(r,665,915,240,"A","View");
     }
     void GlassShell::RenderHubMilestones(Renderer &r){
         r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
@@ -815,7 +818,11 @@ namespace ul::menu::ui {
             Label(r,HubDate(e.when),1450,y+30,30,345);
         }
         Hint(r,100,965,260,"LR","Pages");
-        if(total)Label(r,std::to_string(activity_page+1)+"/"+std::to_string((total+5)/6),1550,965,30,250);
+        if(total){
+            Button(r,750,945,300,74,"L  Previous",false,[this](){if(activity_page)--activity_page;});
+            Button(r,1070,945,300,74,"R  Next",false,[this](){if((activity_page+1)*6<achievement_journal.events.size())++activity_page;});
+            Label(r,std::to_string(activity_page+1)+"/"+std::to_string((total+5)/6),1550,965,30,250);
+        }
     }
     void GlassShell::OpenProfileOverview(){
         EnsureAchievementJournal();

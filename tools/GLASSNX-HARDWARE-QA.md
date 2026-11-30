@@ -60,3 +60,6 @@ Test A and touch on games, folders, utilities, search results and suspended titl
 
 ## v0.34 cinematic library acceptance
 On real Switch Lite compare SMO, AC Mirage and Minecraft Dungeons II to the v0.33 photos. Verify full-bleed art without distortion, readable title on bright/dark art, visible Play triangle and label, long titles, no artwork fallback, first/last dates, achievement earned/unknown, screenshots before and after gallery, pagination and return to first page, and all directional routes and touch. Test absent/denied Album, safe/suspended state, close/resume and artwork/category/favorites. Enable diagnostics and compare page and Home FPS. Confirm archive and build before installation.
+
+## v0.35 journal and media checks
+Verify first import does not toast, subsequent threshold crossing toasts once after persistence, progress survives reboot and lower system counters, different Nintendo users and NANDs stay isolated, journal failures do not overwrite malformed data. Test profile timeline, paging, screenshot full view/back, movie listing and Album fallback, large/missing/denied captures and conservative rendering. No claim of story achievements or native video playback. Verify release package and actual hardware FPS.
