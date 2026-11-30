@@ -372,6 +372,7 @@ namespace ul::menu::ui {
         if(!hub_mode)return;
         hub_mode=0;hub_focus=0;hub_id=0;power_pending=0;hits.clear();touched=true;
         hub_stats_pending=false;hub_first_played=hub_last_played=0;
+        full_capture.reset();media_focus=0;
         hub_album_checked=false;hub_gradient_attempted=hub_play_attempted=false;hub_gradient.reset();hub_play_icon.reset();
         hub_stats_valid=false;hub_play_ns=hub_launches=0;hub_screens.clear();hub_thumbnails={};hub_album_partial=hub_album_available=false;hub_screen_page=0;
     }
@@ -417,9 +418,43 @@ namespace ul::menu::ui {
         }
         OpenGamePage(list[focus]);
     }
+    bool GlassShell::EnsureAchievementJournal(){
+        const auto uid=g_GlobalSettings.system_status.selected_user;
+        if(!accountUidIsValid(&uid)||safe_mode)return false;
+        char path[180]{};
+        snprintf(path,sizeof(path),"%s.achievements.%016llx%016llx",PrefsPath(),static_cast<unsigned long long>(uid.uid[0]),static_cast<unsigned long long>(uid.uid[1]));
+        if(achievement_path==path)return achievement_ready;
+        achievement_path=path;achievement_dirty=false;
+        achievement_ready=achievement_journal.Load(achievement_path);
+        if(!achievement_ready)g_MenuApplication->ShowNotification("Achievement journal unavailable; existing file preserved");
+        return achievement_ready;
+    }
+    bool GlassShell::SaveAchievementJournal(){
+        if(!achievement_ready)return false;
+        if(!achievement_dirty)return true;
+        if(!achievement_journal.Save(achievement_path)){
+            g_MenuApplication->ShowNotification("Could not save achievement history");return false;
+        }
+        achievement_dirty=false;return true;
+    }
+    const ul::glassnx::TitleProgress *GlassShell::HubProgress() const{
+        if(!achievement_ready)return nullptr;
+        const auto it=achievement_journal.titles.find(hub_id);
+        return it==achievement_journal.titles.end()?nullptr:&it->second;
+    }
+    void GlassShell::ObserveAchievements(){
+        if(!hub_stats_valid||!EnsureAchievementJournal())return;
+        const auto now=time(nullptr);if(now<=0)return;
+        const auto newly=achievement_journal.Observe(hub_id,hub_play_ns/60000000000ULL,hub_launches,static_cast<u64>(now));
+        achievement_dirty=true;
+        if(!SaveAchievementJournal())return;
+        for(unsigned i=0;i<6;++i)if(newly&(1u<<i))
+            g_MenuApplication->ShowNotification(std::string("Achievement unlocked: ")+ul::glassnx::AchievementDefs[i].name);
+    }
     void GlassShell::ReadHubStats(){
         hub_stats_pending=false;hub_first_played=hub_last_played=0;
         hub_stats_valid=false;hub_play_ns=hub_launches=0;
+        EnsureAchievementJournal();
         if(!hub_id||safe_mode)return;
         const auto uid=g_GlobalSettings.system_status.selected_user;
         if(!accountUidIsValid(&uid))return;
@@ -439,6 +474,7 @@ namespace ul::menu::ui {
                 hub_play_ns=stats.playtime;hub_launches=stats.total_launches;hub_stats_valid=true;
             }
         }
+        ObserveAchievements();
     }
     std::string GlassShell::HubDate(u64 timestamp) const{
         if(!timestamp||timestamp>253402300799ULL)return "Unavailable";
@@ -462,7 +498,7 @@ namespace ul::menu::ui {
     }
     void GlassShell::OpenHubScreens(){
         if(Conservative()){g_MenuApplication->ShowNotification("Close the suspended game and disable Safe Mode to load screenshots");return;}
-        hub_mode=8;hub_focus=0;hub_screen_page=0;hub_screens.clear();hub_thumbnails={};hub_album_checked=true;
+        hub_mode=8;hub_focus=0;media_focus=0;hub_screen_page=0;hub_screens.clear();hub_thumbnails={};hub_album_checked=true;
         hub_album_available=hub_album_partial=false;hits.clear();touched=true;
         if(R_FAILED(capsaInitialize()))return;
         for(auto storage:{CapsAlbumStorage_Nand,CapsAlbumStorage_Sd}){
@@ -480,7 +516,7 @@ namespace ul::menu::ui {
             if(actual>limit)hub_album_partial=true;
             for(size_t i=0;i<std::min(actual,limit);++i){
                 const auto &id=list[i].file_id;
-                if(id.application_id==hub_id&&id.content==CapsAlbumFileContents_ScreenShot)hub_screens.push_back(id);
+                if(id.application_id==hub_id&&(id.content==CapsAlbumFileContents_ScreenShot||id.content==CapsAlbumFileContents_Movie))hub_screens.push_back(id);
             }
         }
         capsaExit();
@@ -608,7 +644,8 @@ namespace ul::menu::ui {
         // Content-first dashboard with live milestone badges and optional Album previews.
         const auto hours=hub_play_ns/3600000000000ULL;
         const bool earned[]={hub_launches>=1,hub_launches>=5,hub_launches>=20,hours>=1,hours>=10,hours>=50};
-        int count=0;for(bool v:earned)if(v&&hub_stats_valid)++count;
+        const auto progress=HubProgress();
+        int count=0;for(unsigned i=0;i<6;++i)if((progress&&progress->unlocked[i])||(hub_stats_valid&&earned[i]))++count;
         const bool shot_focus=hub_focus==4,achievement_focus=hub_focus==5;
         FillShape(r,shot_focus?AccentColor({48,67,96,255}):panel,76,650,860,252,28);
         if(shot_focus)OutlineShape(r,{225,239,255,235},76,650,860,252,28);
@@ -634,16 +671,18 @@ namespace ul::menu::ui {
         FillShape(r,achievement_focus?AccentColor({48,67,96,255}):panel,960,650,884,252,28);
         if(achievement_focus)OutlineShape(r,{225,239,255,235},960,650,884,252,28);
         Label(r,"Achievements",984,669,37,520);
-        Label(r,hub_stats_valid?std::to_string(count)+" / 6":"Unknown",1640,680,30,175);
+        Label(r,(hub_stats_valid||progress)?std::to_string(count)+" / 6":"Unknown",1640,680,30,175);
         FillShape(r,{65,78,99,255},984,730,836,9,4);
         if(count)FillShape(r,{110,207,162,255},984,730,836*count/6,9,4);
         for(int i=0;i<6;++i){
             const int x=984+i*140;
-            const bool done=hub_stats_valid&&earned[i];
+            const bool done=(progress&&progress->unlocked[i])||(hub_stats_valid&&earned[i]);
             FillShape(r,done?pu::ui::Color{69,103,91,255}:pu::ui::Color{43,55,74,255},x,760,118,82,18);
             Glyph(r,done?"star":"lock",x+37,778,44);
         }
-        Label(r,"Local playtime and launch milestones",984,858,27,820);
+        std::string next="All local milestones earned";
+        for(unsigned i=0;i<6;++i)if(!((progress&&progress->unlocked[i])||(hub_stats_valid&&earned[i]))){next=std::string("Next: ")+ul::glassnx::AchievementDefs[i].name;break;}
+        Label(r,next,984,858,27,820);
         hits.push_back({960,650,884,252,[this](){hub_focus=5;HubAction(5);}});
         const auto cat=title_categories.find(hub_id);
         const auto compact=[&](int i,int x,int w,const std::string &title){
@@ -660,28 +699,64 @@ namespace ul::menu::ui {
         Hint(r,315,1011,190,"B","Back");Hint(r,520,1011,250,"D","Navigate");Hint(r,790,1011,320,"Y","Refresh stats");
         if(diagnostics){char stats[96]={};snprintf(stats,sizeof(stats),"%.1f FPS | %.0f%% late",display_fps,display_late);Label(r,stats,1430,1022,27,414); }
     }
+    void GlassShell::OpenCapture(size_t index){
+        if(index>=hub_screens.size()||Conservative())return;
+        const auto &id=hub_screens[index];
+        if(id.content==CapsAlbumFileContents_Movie){
+            g_MenuApplication->ShowNotification("Video playback is available in system Album (X)");return;
+        }
+        if(R_FAILED(capsaInitialize()))return;
+        u64 bytes=0;
+        if(R_SUCCEEDED(capsaGetAlbumFileSize(&id,&bytes))&&bytes&&bytes<=8*1024*1024){
+            std::vector<u8> rgba(1280*720*4),work(static_cast<size_t>(bytes));
+            u64 w=0,h=0;
+            const auto rc=capsaLoadAlbumScreenShotImage(&w,&h,&id,rgba.data(),rgba.size(),work.data(),work.size());
+            if(R_SUCCEEDED(rc)&&w==1280&&h==720){
+                auto tex=SDL_CreateTexture(pu::ui::render::GetMainRenderer(),SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,1280,720);
+                if(tex){
+                    if(SDL_UpdateTexture(tex,nullptr,rgba.data(),1280*4)==0){
+                        SDL_SetTextureScaleMode(tex,SDL_ScaleModeLinear);full_capture=pu::sdl2::TextureHandle::New(tex);
+                    }else SDL_DestroyTexture(tex);
+                }
+            }
+        }
+        capsaExit();
+        if(full_capture){hub_mode=11;hits.clear();touched=true;}
+        else g_MenuApplication->ShowNotification("Could not load full-resolution screenshot");
+    }
+    void GlassShell::RenderFullCapture(Renderer &r){
+        r->RenderRectangleFill({0,0,0,255},0,0,1920,1080);
+        Picture(r,full_capture,0,0,1920,1080);
+        FillShape(r,{15,23,38,215},40,40,270,65,28);
+        Hint(r,58,53,230,"B","Gallery");
+        hits.push_back({40,40,270,65,[this](){full_capture.reset();hub_mode=8;hits.clear();touched=true;}});
+    }
     void GlassShell::RenderHubScreens(Renderer &r){
         r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
-        Label(r,"Screenshots",155,123,64,1100);
+        Label(r,"Media gallery",155,123,64,1100);
         const int idx=HubEntry();if(idx<0){CloseHub();return;}
         Label(r,DisplayName(static_cast<u32>(idx)),155,210,37,1150);
         Button(r,1490,112,275,82,"B  Back",false,[this](){ReturnGamePage(4);});
         const auto count=hub_screens.size();
-        Label(r,!hub_album_available?"Album access unavailable":std::to_string(count)+(hub_album_partial?" screenshots found (partial scan)":" screenshots found"),155,268,30,1500);
+        Label(r,!hub_album_available?"Album access unavailable":std::to_string(count)+(hub_album_partial?" captures found (partial scan)":" captures found"),155,268,30,1500);
         if(!count)Label(r,hub_album_available?"No matching screenshots in accessible Album storage.":"Open the system Album to view your captures.",155,425,37,1500);
         for(size_t i=0;i<4&&hub_screen_page*4+i<count;++i){
             const int x=155+static_cast<int>(i%2)*805,y=325+static_cast<int>(i/2)*280;
+            const size_t index=hub_screen_page*4+i;
             FillShape(r,{29,42,61,255},x,y,775,260,26);
+            if(index==media_focus)OutlineShape(r,{225,239,255,235},x,y,775,260,26);
             if(hub_thumbnails[i])RoundedArt(r,hub_thumbnails[i],x+12,y+10,435,244,20);
             else Label(r,"Preview unavailable",x+30,y+105,30,400);
             const auto &d=hub_screens[hub_screen_page*4+i].datetime;
             char date[40]={};snprintf(date,sizeof(date),"%04u-%02u-%02u",unsigned(d.year),unsigned(d.month),unsigned(d.day));
             Label(r,date,x+470,y+60,30,280);
-            Label(r,hub_screens[hub_screen_page*4+i].storage==CapsAlbumStorage_Sd?"SD card":"System memory",x+470,y+110,27,280);
+            Label(r,hub_screens[index].storage==CapsAlbumStorage_Sd?"SD card":"System memory",x+470,y+110,27,280);
+            Label(r,hub_screens[index].content==CapsAlbumFileContents_Movie?"Video clip":"Screenshot",x+470,y+163,27,280);
+            hits.push_back({x,y,775,260,[this,index](){media_focus=index;OpenCapture(index);}});
         }
         if(count){
-            Button(r,1120,899,290,70,"L  Previous",false,[this](){if(hub_screen_page){--hub_screen_page;LoadHubThumbnails();}});
-            Button(r,1420,899,345,70,"R  Next",false,[this](){if((hub_screen_page+1)*4<hub_screens.size()){++hub_screen_page;LoadHubThumbnails();}});
+            Button(r,1120,899,290,70,"L  Previous",false,[this](){if(hub_screen_page){--hub_screen_page;media_focus=hub_screen_page*4;LoadHubThumbnails();}});
+            Button(r,1420,899,345,70,"R  Next",false,[this](){if((hub_screen_page+1)*4<hub_screens.size()){++hub_screen_page;media_focus=hub_screen_page*4;LoadHubThumbnails();}});
             Label(r,std::to_string(hub_screen_page+1)+"/"+std::to_string((count+3)/4),975,923,27,120);
         }
         Button(r,155,899,490,70,"X  Open system Album",false,[this](){CloseHub();ShowAlbum();});
@@ -698,21 +773,52 @@ namespace ul::menu::ui {
         const char *descs[]={"Launch once","Launch 5 times","Launch 20 times","Play for 1 hour","Play for 10 hours","Play for 50 hours"};
         const auto hours=hub_play_ns/3600000000000ULL;
         const bool earned[]={hub_launches>=1,hub_launches>=5,hub_launches>=20,hours>=1,hours>=10,hours>=50};
-        int unlocked=0;for(bool value:earned)if(value&&hub_stats_valid)++unlocked;
-        Label(r,hub_stats_valid?std::to_string(unlocked)+" / 6 earned":"Progress unavailable",155,330,37,1450);
+        const auto progress=HubProgress();
+        int unlocked=0;for(unsigned i=0;i<6;++i)if((progress&&progress->unlocked[i])||(hub_stats_valid&&earned[i]))++unlocked;
+        Label(r,(hub_stats_valid||progress)?std::to_string(unlocked)+" / 6 earned":"Progress unavailable",155,330,37,1450);
         for(int i=0;i<6;++i){
             const int x=155+(i%3)*540,y=405+(i/3)*220;
-            const bool done=hub_stats_valid&&earned[i];
+            const bool done=(progress&&progress->unlocked[i])||(hub_stats_valid&&earned[i]);
             FillShape(r,done?pu::ui::Color{44,77,66,255}:pu::ui::Color{29,42,61,255},x,y,510,190,28);
             Glyph(r,done?"star":"lock",x+25,y+25,58);
             Label(r,names[i],x+100,y+20,37,385);
             Label(r,descs[i],x+100,y+70,27,385);
-            Label(r,!hub_stats_valid?"Unknown":done?"Earned":"Locked",x+100,y+124,30,385);
+            const auto &def=ul::glassnx::AchievementDefs[i];
+            const auto value=def.time?(progress?progress->minutes:hub_play_ns/60000000000ULL):(progress?progress->launches:hub_launches);
+            Label(r,done?(progress&&progress->unlocked[i]?"Seen "+HubDate(progress->unlocked[i]):"Earned"):(hub_stats_valid||progress)?std::to_string(std::min<u64>(value,def.target))+" / "+std::to_string(def.target)+(def.time?" min":" launches"):"Unknown",x+100,y+124,27,385);
         }
-        Label(r,"Calculated from current system play history; no game memory is modified.",155,865,27,1500);
+        Label(r,"Dates indicate first observation, not necessarily original unlock time.",155,865,27,1500);
         Hint(r,155,930,240,"B","Back");Hint(r,420,930,310,"Y","Refresh stats");
     }
+    void GlassShell::OpenGamingActivity(){
+        EnsureAchievementJournal();activity_page=0;hub_mode=10;hits.clear();touched=true;
+    }
+    void GlassShell::RenderGamingActivity(Renderer &r){
+        r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
+        Label(r,"Gaming activity",100,85,64,1200);
+        Label(r,"Recorded launches and newly observed achievements",100,177,30,1550);
+        Button(r,1500,90,300,80,"B  Profile",false,[this](){OpenProfileOverview();});
+        const auto &events=achievement_journal.events;
+        const size_t total=achievement_ready?events.size():0;
+        if(!total)Label(r,achievement_ready?"No new activity recorded yet.":"Activity journal unavailable.",100,340,45,1600);
+        for(size_t i=0;i<6&&activity_page*6+i<total;++i){
+            const auto &e=events[total-1-activity_page*6-i];
+            std::string name;
+            auto &all=entries->GetEntries();
+            for(size_t n=0;n<all.size();++n)if(all[n].Is<EntryType::Application>()&&all[n].app_info.app_id==e.title){name=DisplayName(static_cast<u32>(n));break;}
+            if(name.empty()){char id[24]{};snprintf(id,sizeof(id),"%016llx",static_cast<unsigned long long>(e.title));name=id;}
+            const int y=250+static_cast<int>(i)*112;
+            FillShape(r,{29,42,61,255},100,y,1720,99,20);
+            Glyph(r,e.kind?"star":"games",125,y+22,55);
+            Label(r,name,205,y+8,37,1080);
+            Label(r,e.kind?ul::glassnx::AchievementDefs[e.kind-1].name:"Game launched",205,y+55,27,1080);
+            Label(r,HubDate(e.when),1450,y+30,30,345);
+        }
+        Hint(r,100,965,260,"LR","Pages");
+        if(total)Label(r,std::to_string(activity_page+1)+"/"+std::to_string((total+5)/6),1550,965,30,250);
+    }
     void GlassShell::OpenProfileOverview(){
+        EnsureAchievementJournal();
         hub_mode=2;hub_focus=0;hub_id=0;hits.clear();touched=true;
     }
     void GlassShell::SetHubCategory(int category){
@@ -907,6 +1013,7 @@ namespace ul::menu::ui {
             return;
         }
         if(hub_mode==2){
+            if(action==3){OpenGamingActivity();return;}
             if(action==0){CloseHub();ShowUserPage();}
             else if(action==1){CloseHub();SetPage(Page::Library);filter=1;search.clear();focus=offset=0;}
             else if(action==2){CloseHub();SetPage(Page::Library);filter=3;search.clear();focus=offset=0;}
@@ -940,6 +1047,8 @@ namespace ul::menu::ui {
             if(hub_mode==3){hub_mode=1;hub_focus=3;hits.clear();touched=true;}
             else if(hub_mode==6)OpenPowerSheet();
             else if(hub_mode==8||hub_mode==9)ReturnGamePage(hub_mode==8?4:5);
+            else if(hub_mode==11){full_capture.reset();hub_mode=8;hits.clear();touched=true;}
+            else if(hub_mode==10)OpenProfileOverview();
             else CloseHub();
             return;
         }
@@ -950,10 +1059,25 @@ namespace ul::menu::ui {
                 auto cb=hit.action;cb();return;
             }
         }
+        if(hub_mode==11){return;}
+        if(hub_mode==10){
+            if(down&HidNpadButton_L&&activity_page)--activity_page;
+            else if(down&HidNpadButton_R&&(activity_page+1)*6<achievement_journal.events.size())++activity_page;
+            return;
+        }
         if(hub_mode==8){
+            if(down&HidNpadButton_A){OpenCapture(media_focus);return;}
+            if(!hub_screens.empty()){
+                int delta=0;
+                if(down&(HidNpadButton_Left|HidNpadButton_StickLLeft))delta=-1;
+                else if(down&(HidNpadButton_Right|HidNpadButton_StickLRight))delta=1;
+                else if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))delta=-2;
+                else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))delta=2;
+                if(delta){media_focus=static_cast<size_t>(std::clamp(static_cast<int>(media_focus)+delta,0,static_cast<int>(hub_screens.size())-1));if(media_focus/4!=hub_screen_page){hub_screen_page=media_focus/4;LoadHubThumbnails();}return;}
+            }
             if(down&HidNpadButton_X){CloseHub();ShowAlbum();return;}
-            if(down&HidNpadButton_L&&hub_screen_page){--hub_screen_page;LoadHubThumbnails();}
-            else if(down&HidNpadButton_R&&(hub_screen_page+1)*4<hub_screens.size()){++hub_screen_page;LoadHubThumbnails();}
+            if(down&HidNpadButton_L&&hub_screen_page){--hub_screen_page;media_focus=hub_screen_page*4;LoadHubThumbnails();}
+            else if(down&HidNpadButton_R&&(hub_screen_page+1)*4<hub_screens.size()){++hub_screen_page;media_focus=hub_screen_page*4;LoadHubThumbnails();}
             return;
         }
         if(hub_mode==9){if(down&HidNpadButton_Y)ReadHubStats();return;}
@@ -990,6 +1114,8 @@ namespace ul::menu::ui {
         if(hub_mode==1){RenderGamePage(r);return;}
         if(hub_mode==8){RenderHubScreens(r);return;}
         if(hub_mode==9){RenderHubMilestones(r);return;}
+        if(hub_mode==10){RenderGamingActivity(r);return;}
+        if(hub_mode==11){RenderFullCapture(r);return;}
         r->RenderRectangleFill({11,19,42,145},0,0,1920,1080);
         Surface(r,95,80,1730,920,48,{23,34,61,232});
         const auto row=[&](int i,const std::string &label,const std::string &detail){
@@ -1030,11 +1156,12 @@ namespace ul::menu::ui {
             Label(r,"Collection overview",155,600,37,870);
             Label(r,std::to_string(favorites.size())+" saved favorites",155,685,37,870);
             Label(r,std::to_string(recent.size())+" recent unique titles",155,755,37,870);
-            Label(r,"Shared within this console environment",155,840,27,870);
+            size_t unlocks=0;if(achievement_ready)for(const auto &p:achievement_journal.titles)for(auto t:p.second.unlocked)if(t)++unlocks;
+            Label(r,std::to_string(unlocks)+" recorded achievements (this profile)",155,840,27,870);
             row(0,"Nintendo profile","Open account and profile settings");
             row(1,"Favorites","Browse your saved games");
             row(2,"Recently played","Browse recorded launch history");
-            row(3,"Back","Return to your previous screen");
+            row(3,"Gaming activity","Your recorded launches and unlocks");
             Hint(r,155,925,180,"A","Select");Hint(r,350,925,180,"B","Back");Hint(r,545,925,240,"D","Navigate");
             return;
         }
@@ -1088,6 +1215,10 @@ namespace ul::menu::ui {
     }
     void GlassShell::RecordLaunch(u64 id) {
         if(!id)return;
+        if(EnsureAchievementJournal()){
+            const auto now=time(nullptr);
+            if(now>0&&achievement_journal.Append(id,static_cast<u64>(now),0)){achievement_dirty=true;SaveAchievementJournal();}
+        }
         recent.erase(std::remove(recent.begin(),recent.end(),id),recent.end());
         recent.insert(recent.begin(),id);if(recent.size()>64)recent.resize(64);SaveRecent();
     }
@@ -2151,7 +2282,7 @@ namespace ul::menu::ui {
                             else {remove("sdmc:/glassnx/titles.tsv.tmp");g_MenuApplication->ShowNotification("Title export failed");}
                         });break;
                     case 7:
-                        row("GlassNX","Version 0.34",[](){ShowAboutDialog();});
+                        row("GlassNX","Version 0.35",[](){ShowAboutDialog();});
                         row("Backend","Based on XorTroll's uLaunch",noop);
                         row("Safe rendering",safe_mode?"Enabled":"Disabled",[this](){ToggleSafeMode();});
                         row("Enhanced GPU glass",enhanced_glass?(quality_render?"Enabled (experimental)":"Inactive in Performance"):"Disabled",[this](){ToggleEnhancedGlass();});
@@ -2345,7 +2476,7 @@ namespace ul::menu::ui {
         }
         UpdateMotion();FrameDiagnostics();ReadStatus();
         if(hub_mode==1&&hub_stats_pending)ReadHubStats();
-        if(hub_mode==1||hub_mode==8||hub_mode==9){
+        if(hub_mode==1||hub_mode==8||hub_mode==9||hub_mode==10||hub_mode==11){
             if(liquid_glass.IsReady())liquid_glass.Release();
             RenderHub(r);return;
         }
