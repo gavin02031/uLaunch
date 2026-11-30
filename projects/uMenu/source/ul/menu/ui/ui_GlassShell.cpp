@@ -139,7 +139,7 @@ namespace ul::menu::ui {
         for(const auto &e:scan.entries)if(e.regular){
             const auto dot=e.name.find_last_of('.');
             if(dot==std::string::npos)continue;
-            const auto ext=Fold(e.name.substr(dot));
+            auto ext=e.name.substr(dot);for(auto &c:ext)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             if(ext==".mp3"||ext==".wav"||ext==".ogg"||ext==".flac")music_tracks.push_back(e.name);
         }
         if(music_tracks.empty())music_error="No supported audio files found.";
@@ -186,8 +186,8 @@ namespace ul::menu::ui {
             return;
         }
         if(music_tracks.empty())return;
-        if(down&HidNpadButton_L)PlayMusicTrack(std::max(0,music_focus-1));
-        else if(down&HidNpadButton_R)PlayMusicTrack(std::min(static_cast<int>(music_tracks.size())-1,music_focus+1));
+        if(down&HidNpadButton_L){if(music_focus>0)PlayMusicTrack(music_focus-1);}
+        else if(down&HidNpadButton_R){if(music_focus+1<static_cast<int>(music_tracks.size()))PlayMusicTrack(music_focus+1);}
         else if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))music_focus=std::max(0,music_focus-1);
         else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))music_focus=std::min(static_cast<int>(music_tracks.size())-1,music_focus+1);
     }
@@ -214,7 +214,7 @@ namespace ul::menu::ui {
         Label(r,"Player volume  "+std::to_string(music_volume)+"%",1230,715,30,550);
         FillShape(r,{65,78,99,255},1230,762,550,9,4);
         if(music_volume)FillShape(r,{110,207,162,255},1230,762,550*music_volume/100,9,4);
-        Button(r,1230,800,265,75,playing&&!Mix_PausedMusic()?"Pause":"Play",false,[this](){PlayMusicTrack(music_focus);});
+        Button(r,1230,800,265,75,playing&&!Mix_PausedMusic()?"Pause":"Play",false,[this](){PlayMusicTrack(music_owned&&music_current>=0?music_current:music_focus);});
         Button(r,1515,800,265,75,"Stop",false,[this](){StopMusic(true);});
         if(!music_error.empty())Label(r,music_error,100,925,30,1710);
         Hint(r,100,1010,260,"A","Play / pause");Hint(r,380,1010,240,"LR","Tracks");Hint(r,640,1010,260,"X","Stop");Hint(r,920,1010,260,"Y","Refresh");
@@ -986,7 +986,7 @@ namespace ul::menu::ui {
         }
     }
     void GlassShell::OpenProfileOverview(){
-        EnsureAchievementJournal();
+        CloseHub();EnsureAchievementJournal();
         hub_mode=2;hub_focus=0;hub_id=0;hits.clear();touched=true;
     }
     void GlassShell::SetHubCategory(int category){
@@ -1294,8 +1294,8 @@ namespace ul::menu::ui {
         if(hub_mode==11){RenderFullCapture(r);return;}
         if(hub_mode==12){RenderGameSettings(r);return;}
         if(hub_mode==13){RenderMusic(r);return;}
-        r->RenderRectangleFill({11,19,42,145},0,0,1920,1080);
-        Surface(r,95,80,1730,920,48,{23,34,61,232});
+        if(hub_mode!=2){r->RenderRectangleFill({11,19,42,145},0,0,1920,1080);
+        Surface(r,95,80,1730,920,48,{23,34,61,232});}
         const auto row=[&](int i,const std::string &label,const std::string &detail){
             const int x=1070,y=235+i*132,w=695,h=110;
             Surface(r,x,y,w,h,26,hub_focus==i?AccentColor({79,117,175,235}):pu::ui::Color{43,58,91,210},hub_focus==i);
@@ -1328,19 +1328,51 @@ namespace ul::menu::ui {
             return;
         }
         if(hub_mode==2){
-            Label(r,"Your collection",155,123,64,1200);
-            RoundedArt(r,GetSelectedUserIconTexture(),180,260,230,230,114);
-            Label(r,"GlassNX profile",155,535,45,870);
-            Label(r,"Collection overview",155,600,37,870);
-            Label(r,std::to_string(favorites.size())+" saved favorites",155,685,37,870);
-            Label(r,std::to_string(recent.size())+" recent unique titles",155,755,37,870);
-            size_t unlocks=0;if(achievement_ready)for(const auto &p:achievement_journal.titles)for(auto t:p.second.unlocked)if(t)++unlocks;
-            Label(r,std::to_string(unlocks)+" recorded achievements (this profile)",155,840,27,870);
-            row(0,"Nintendo profile","Open account and profile settings");
-            row(1,"Favorites","Browse your saved games");
-            row(2,"Recently played","Browse recorded launch history");
-            row(3,"Gaming activity","Your recorded launches and unlocks");
-            Hint(r,155,925,180,"A","Select");Hint(r,350,925,180,"B","Back");Hint(r,545,925,240,"D","Navigate");
+            // Personal data is scoped to the selected Nintendo account/NAND.
+            r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
+            Label(r,"Gaming profile",100,75,64,1300);
+            Button(r,1510,90,300,78,"B  Back",false,[this](){CloseHub();});
+            RoundedArt(r,GetSelectedUserIconTexture(),100,195,176,176,88);
+            Label(r,"Your collection",310,212,52,1200);
+            Label(r,"Selected Nintendo profile  /  Local activity",315,288,30,1300);
+            size_t unlocks=0;u64 minutes=0,launches=0;size_t tracked=0;
+            std::vector<std::pair<u64,u64>> showcase;
+            if(achievement_ready)for(const auto &p:achievement_journal.titles){
+                if(!p.second.observed)continue;
+                ++tracked;
+                minutes+=std::min<u64>(p.second.minutes,52560000ULL);
+                launches+=std::min<u64>(p.second.launches,100000000ULL);
+                unsigned earned=0;for(auto date:p.second.unlocked)if(date)++earned;
+                unlocks+=earned;if(earned)showcase.push_back({p.first,earned});
+            }
+            std::sort(showcase.begin(),showcase.end(),[](const auto &a,const auto &b){return a.second==b.second?a.first<b.first:a.second>b.second;});
+            const std::string values[]={achievement_ready?std::to_string(tracked):"Unavailable",achievement_ready?std::to_string(minutes/60)+"h "+std::to_string(minutes%60)+"m":"Unavailable",achievement_ready?std::to_string(unlocks):"Unavailable",achievement_ready?std::to_string(launches):"Unavailable"};
+            const char *labels[]={"TRACKED GAMES","OBSERVED PLAYTIME","ACHIEVEMENTS","OBSERVED LAUNCHES"};
+            for(int k=0;k<4;++k){const int x=100+k*435;FillShape(r,{29,42,61,255},x,400,410,125,23);Label(r,labels[k],x+24,413,27,365);Label(r,values[k],x+24,455,45,365);}
+            Label(r,"Achievement showcase",100,570,45,900);
+            if(showcase.empty())Label(r,"Open a game page to import its local history.",100,650,30,900);
+            for(size_t k=0;k<3&&k<showcase.size();++k){
+                const int y=632+static_cast<int>(k)*95;
+                const auto id=showcase[k].first;std::string name;int index=-1;
+                auto &all=entries->GetEntries();for(size_t n=0;n<all.size();++n)if(all[n].Is<EntryType::Application>()&&all[n].app_info.app_id==id){index=static_cast<int>(n);name=DisplayName(static_cast<u32>(n));break;}
+                if(name.empty()){char hex[24]{};snprintf(hex,sizeof(hex),"%016llx",static_cast<unsigned long long>(id));name=hex;}
+                FillShape(r,{29,42,61,255},100,y,880,83,18);
+                if(index>=0){auto art=entries->GlassIcon(static_cast<u32>(index),icon_budget);if(art)RoundedArt(r,art,115,y+10,63,63,12);}
+                Label(r,name,195,y+9,30,620);
+                Label(r,std::to_string(showcase[k].second)+" / 6 milestones",195,y+46,27,620);
+                Glyph(r,"star",895,y+22,42);
+            }
+            const char *titles[]={"Nintendo profile","Favorites","Recently played","Gaming activity"};
+            const char *details[]={"Account and profile settings","Your saved games","Browse recent titles","Personal history and unlocks"};
+            for(int k=0;k<4;++k){
+                const int y=568+k*94;
+                FillShape(r,hub_focus==k?AccentColor({52,79,113,255}):pu::ui::Color{29,42,61,255},1010,y,810,83,20);
+                if(hub_focus==k)OutlineShape(r,{225,239,255,235},1010,y,810,83,20);
+                Label(r,titles[k],1035,y+6,37,755);Label(r,details[k],1035,y+47,27,755);
+                hits.push_back({1010,y,810,83,[this,k](){hub_focus=k;HubAction(k);}});
+            }
+            Hint(r,100,990,200,"A","Select");Hint(r,320,990,200,"B","Back");Hint(r,540,990,250,"D","Navigate");
+            Label(r,"Totals cover imported game pages only.",1020,990,27,800);
             return;
         }
         const int idx=HubEntry();
@@ -2662,7 +2694,7 @@ namespace ul::menu::ui {
         }
         UpdateMotion();FrameDiagnostics();ReadStatus();
         if(hub_mode==1&&hub_stats_pending)ReadHubStats();
-        if(hub_mode==1||hub_mode==8||hub_mode==9||hub_mode==10||hub_mode==11||hub_mode==12||hub_mode==13){
+        if(hub_mode==1||hub_mode==2||hub_mode==8||hub_mode==9||hub_mode==10||hub_mode==11||hub_mode==12||hub_mode==13){
             if(liquid_glass.IsReady())liquid_glass.Release();
             RenderHub(r);return;
         }
@@ -2837,7 +2869,7 @@ namespace ul::menu::ui {
             if(all_entries){Hint(r,70,1000,290,"Y","Clear search");Hint(r,380,1000,280,"X","Edit search");Hint(r,680,1000,220,"B","Home");Hint(r,920,1000,200,"A","Open");}
             else {Hint(r,70,1000,240,"LR","Pages");Hint(r,320,1000,190,"Y","Filter");Hint(r,520,1000,190,"X","Search");
                 if(games){Hint(r,720,1000,240,"LS","Favorite");Hint(r,980,1000,300,"A","Game page");}
-                else {Hint(r,720,1000,240,"RS","Game Hub");Hint(r,980,1000,200,"A","Open");Hint(r,1200,1000,240,"LS","Files");}
+                else {Hint(r,720,1000,200,"A","Open");Hint(r,940,1000,230,"LS","Files");Hint(r,1190,1000,230,"+","Music");}
             }
             if(static_cast<int>(list.size())>capacity)Label(r,std::to_string(offset/capacity+1)+"/"+std::to_string((list.size()+capacity-1)/capacity),1720,1005,30);
         } else if(page==Page::Settings || page==Page::Control || page==Page::Notifications) {
