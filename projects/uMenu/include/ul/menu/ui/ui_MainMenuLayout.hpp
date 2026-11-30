@@ -140,6 +140,7 @@ namespace ul::menu::ui {
             bool OnHomeButtonPress() override;
             void LoadSfx() override;
             void DisposeSfx() override;
+            void OnControlCenterRequest() override {if(this->glass_mode&&this->glass_shell)this->glass_shell->OpenControlCenter();}
             void StopGlassAudio(){if(this->glass_shell)this->glass_shell->StopAudioForTransition();}
 
             void MoveTo(const std::string &new_path, const bool fade, std::function<void()> action = nullptr);

@@ -135,6 +135,11 @@ namespace ul::menu::ui {
                 const auto first_msg = this->msg_queue.front();
 
                 switch(first_msg.msg) {
+                    case smi::MenuMessage::ControlCenterRequest: {
+                        this->msg_queue.pop();
+                        this->OnControlCenterRequest();
+                        return;
+                    }
                     case smi::MenuMessage::HomeRequest: {
                         g_HomeButtonPressHandleCount++;
                         if(g_HomeButtonPressHandleCount == 1) {

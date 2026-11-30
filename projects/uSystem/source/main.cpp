@@ -698,6 +698,15 @@ namespace {
                     HandleHomeButton();
                     break;
                 }
+                case ul::system::AppletMessage::DetectLongPressingHomeButton: {
+                    // Use the native event when delivered. Never terminate the stock overlay or another applet.
+                    if(IsMenuRunning())PushSimpleMenuMessage(ul::smi::MenuMessage::ControlCenterRequest);
+                    else if(!la::IsActive()&&app::IsActive()&&app::HasForeground()){
+                        HandleHomeButton();
+                        PushSimpleMenuMessage(ul::smi::MenuMessage::ControlCenterRequest);
+                    }
+                    break;
+                }
                 case ul::system::AppletMessage::DetectShortPressingPowerButton: {
                     HandleSleep();
                     break;

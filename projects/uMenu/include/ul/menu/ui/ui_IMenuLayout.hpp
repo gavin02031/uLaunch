@@ -47,6 +47,7 @@ namespace ul::menu::ui {
             virtual void OnMenuUpdate() {}
             
             virtual bool OnHomeButtonPress() = 0;
+            virtual void OnControlCenterRequest() {}
             
             virtual void LoadSfx() = 0;
             virtual void DisposeSfx() = 0;

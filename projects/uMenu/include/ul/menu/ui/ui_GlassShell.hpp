@@ -248,6 +248,15 @@ namespace ul::menu::ui {
         std::chrono::steady_clock::time_point next_metrics{};
         std::map<std::string, pu::sdl2::TextureHandle::Ref> materials;
         void ReadMetrics();
+        bool clock_available=false,clock_enabled=false;
+        u64 clock_title=0;
+        u32 clock_profile=0,clock_soc=0;
+        std::array<u32,3> clock_actual{},clock_configured{},clock_override{};
+        std::string clock_error;
+        void RefreshClocks();
+        void OpenClockPanel();
+        void ApplyClockPreset(int preset);
+        void RenderClockPanel(Renderer &r);
         void AdjustSlider(bool display, float target);
         void Slider(Renderer &r,int x,int y,int w,int h,const std::string &name,float value,bool selected);
         pu::sdl2::TextureHandle::Ref Material(int x,int y,int w,int h,bool selected);
@@ -296,6 +305,7 @@ namespace ul::menu::ui {
         void MarkListDirty(){list_dirty=true;cached_names.clear();}
         void RecordLaunch(u64 id);
         void PrepareTransition();
+        void OpenControlCenter();
         void StopAudioForTransition();
         void Invalidate() {StopAudioForTransition();CloseFiles();MarkListDirty();CloseHub();CloseGallery();keyboard_open=false;keyboard_draft.clear();close_sheet=false;dock_focus=-1;focus=0;offset=0;animated_focus=-1;alert_offset=0;texts.clear();hits.clear();custom_icons.clear();banner.reset();hero_frost.reset();banner_checked=false;}
         void HandleInput(u64 down, pu::ui::TouchPoint touch);

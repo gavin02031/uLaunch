@@ -24,7 +24,8 @@ namespace ul::smi {
         FinishedSleep,
         ApplicationRecordsChanged,
         ApplicationVerifyProgress,
-        ApplicationVerifyResult
+        ApplicationVerifyResult,
+        ControlCenterRequest
     };
 
     struct MenuMessageContext {

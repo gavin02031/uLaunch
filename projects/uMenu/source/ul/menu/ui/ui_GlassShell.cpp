@@ -4,6 +4,7 @@
 #include <ul/glassnx/Surface.hpp>
 #include <ul/glassnx/ShapeRaster.hpp>
 #include <ul/glassnx/LockscreenPrefs.hpp>
+#include <ul/glassnx/ClockControl.hpp>
 #include <ul/menu/ui/ui_MenuApplication.hpp>
 #include <ul/menu/ui/ui_Common.hpp>
 #include <algorithm>
@@ -1246,6 +1247,13 @@ namespace ul::menu::ui {
                 auto cb=hit.action;cb();return;
             }
         }
+        if(hub_mode==14){
+            if(down&HidNpadButton_Y)RefreshClocks();
+            else if(down&(HidNpadButton_Left|HidNpadButton_StickLLeft))hub_focus=std::max(0,hub_focus-1);
+            else if(down&(HidNpadButton_Right|HidNpadButton_StickLRight))hub_focus=std::min(2,hub_focus+1);
+            else if(down&HidNpadButton_A)ApplyClockPreset(hub_focus);
+            return;
+        }
         if(hub_mode==13){MusicInput(down);return;}
         if(hub_mode==11){return;}
         if(hub_mode==10){
@@ -1306,6 +1314,7 @@ namespace ul::menu::ui {
         if(hub_mode==11){RenderFullCapture(r);return;}
         if(hub_mode==12){RenderGameSettings(r);return;}
         if(hub_mode==13){RenderMusic(r);return;}
+        if(hub_mode==14){RenderClockPanel(r);return;}
         if(hub_mode!=2){r->RenderRectangleFill({11,19,42,145},0,0,1920,1080);
         Surface(r,95,80,1730,920,48,{23,34,61,232});}
         const auto row=[&](int i,const std::string &label,const std::string &detail){
@@ -1828,7 +1837,7 @@ namespace ul::menu::ui {
             previous=page;previous_focus=focus;previous_offset=offset;previous_filter=filter;previous_section=setting_section;previous_search=search;
         }
         if(p==Page::Settings)setting_section=0;
-        if(p==Page::Control&&!Conservative())next_metrics={};
+        if(p==Page::Control){if(!Conservative())next_metrics={};RefreshClocks();}
         page=p; focus=0;offset=0;filter=0;alert_offset=0;animated_focus=-1;search.clear();hits.clear();transition=std::chrono::steady_clock::now();
     }
     std::string GlassShell::DisplayName(u32 index){
@@ -2356,6 +2365,78 @@ namespace ul::menu::ui {
         battery_text=std::to_string(battery_pct)+"%";clock_text=Clock(clock_12h);
         g_MenuApplication->CheckBatteryNotification(battery_pct,os::IsConsoleCharging());
     }
+    void GlassShell::OpenControlCenter(){
+        CloseHub();CloseFiles();CloseGallery();keyboard_open=false;close_sheet=false;drag_slider=-1;
+        SetPage(Page::Control);hits.clear();touched=true;RefreshClocks();
+    }
+    void GlassShell::RefreshClocks(){
+        clock_available=false;clock_enabled=false;clock_title=0;clock_profile=0;clock_soc=0;
+        clock_actual={};clock_configured={};clock_override={};
+        clock_error="sys-clk unavailable (API v4 required)";
+        if(safe_mode){clock_error="Clock controls disabled in Safe Mode";return;}
+        ul::glassnx::ClockClient client;
+        if(!client.Open())return;
+        ul::glassnx::ClockContext context{};
+        if(!client.Read(context)){clock_error="Could not read sys-clk context";return;}
+        clock_available=true;clock_enabled=context.enabled!=0;clock_profile=context.profile;clock_soc=context.temps[0];
+        clock_title=g_GlobalSettings.system_status.suspended_app_id?g_GlobalSettings.system_status.suspended_app_id:context.applicationId;
+        for(int i=0;i<3;i++){clock_actual[i]=context.realFreqs[i];clock_override[i]=context.overrideFreqs[i];}
+        ul::glassnx::ClockProfiles profiles{};
+        if(!clock_title||!client.GetProfiles(clock_title,profiles)){clock_error="Title profile unavailable";return;}
+        for(int i=0;i<3;i++)clock_configured[i]=profiles.mhz[clock_profile][i];
+        clock_error=clock_enabled?"":"Enable sys-clk using its manager first";
+    }
+    void GlassShell::OpenClockPanel(){
+        RefreshClocks();hub_mode=14;hub_focus=0;hits.clear();touched=true;
+    }
+    void GlassShell::ApplyClockPreset(int preset){
+        if(safe_mode||!clock_available||!clock_enabled||!clock_title||preset<0||preset>2)return;
+        if(preset&&(clock_soc<10000||clock_soc>=65000)){g_MenuApplication->ShowNotification("Boost blocked: temperature unavailable or too high");return;}
+        if(preset&&os::GetBatteryLevel()<20){g_MenuApplication->ShowNotification("Boost blocked: battery below 20%");return;}
+        const auto title=clock_title;const auto profile=clock_profile;
+        if(g_MenuApplication->DisplayDialog("Apply clock profile?",preset==0?"Clear this title's current profile settings.":"Higher clocks increase power use and heat. Keep cooling unobstructed. This changes only the selected title and power profile.",{"Apply","Cancel"},true)!=0)return;
+        ul::glassnx::ClockClient client;ul::glassnx::ClockContext current{};ul::glassnx::ClockProfiles profiles{};
+        if(!client.Open()||!client.Read(current)||!current.enabled||current.profile!=profile||
+           (g_GlobalSettings.system_status.suspended_app_id?g_GlobalSettings.system_status.suspended_app_id:current.applicationId)!=title||
+           !client.GetProfiles(title,profiles)){g_MenuApplication->ShowNotification("Clock context changed; refresh and retry");return;}
+        if(preset&&(current.temps[0]<10000||current.temps[0]>=65000||os::GetBatteryLevel()<20)){g_MenuApplication->ShowNotification("Boost blocked by battery or temperature");return;}
+        if(preset&&std::any_of(std::begin(current.overrideFreqs),std::end(current.overrideFreqs),[](u32 hz){return hz!=0;})){g_MenuApplication->ShowNotification("Clear external global overrides in sys-clk first");return;}
+        const auto &values=ul::glassnx::ClockPresets[preset];
+        for(int i=0;i<3;++i)if(values[i]&&!client.Supports(i,values[i]*1000000U)){g_MenuApplication->ShowNotification("Preset frequency not supported by this sys-clk build");return;}
+        for(int i=0;i<3;++i)profiles.mhz[profile][i]=values[i];
+        if(!client.SetProfiles(title,profiles)){g_MenuApplication->ShowNotification("sys-clk rejected the profile");return;}
+        g_MenuApplication->ShowNotification(preset?"Title clock profile saved":"Title clock profile cleared");
+        RefreshClocks();
+    }
+    void GlassShell::RenderClockPanel(Renderer &r){
+        r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
+        Label(r,"Performance",100,80,64,1200);Button(r,1500,90,310,80,"B  Back",false,[this](){CloseHub();});
+        const char *profiles[]={"Handheld","Charging","USB charging","Official charger","Docked"};
+        char title[40]{};snprintf(title,sizeof(title),"%016llx",static_cast<unsigned long long>(clock_title));
+        Label(r,clock_available?std::string("Title ")+title+"  /  "+profiles[clock_profile]:"sys-clk not connected",100,174,30,1700);
+        const char *modules[]={"CPU","GPU","Memory"};
+        for(int i=0;i<3;++i){
+            const int x=100+i*580;
+            FillShape(r,{29,42,61,255},x,250,550,250,28);
+            Label(r,modules[i],x+25,272,40,500);
+            Label(r,clock_actual[i]?std::to_string(clock_actual[i]/1000000)+" MHz":"Unavailable",x+25,335,54,500);
+            Label(r,clock_configured[i]?"Profile: "+std::to_string(clock_configured[i])+" MHz":"Profile: default / fallback",x+25,420,27,500);
+            if(clock_override[i])Label(r,"External override active",x+25,457,27,500);
+        }
+        const char *names[]={"Clear profile","Balanced","Performance"};
+        const char *details[]={"Use sys-clk defaults / fallback","1122 CPU / 384 GPU / 1600 MEM","1224 CPU / 460 GPU / 1600 MEM"};
+        for(int i=0;i<3;++i){
+            const int x=100+i*580;
+            FillShape(r,hub_focus==i?AccentColor({52,79,113,255}):pu::ui::Color{29,42,61,255},x,550,550,155,25);
+            if(hub_focus==i)OutlineShape(r,{225,239,255,235},x,550,550,155,25);
+            Label(r,names[i],x+25,572,40,500);Label(r,details[i],x+25,635,27,500);
+            hits.push_back({x,550,550,155,[this,i](){hub_focus=i;ApplyClockPreset(i);}});
+        }
+        Label(r,clock_soc?"SoC temperature: "+std::to_string(clock_soc/1000)+" C":"SoC temperature unavailable",100,750,35,1600);
+        Label(r,clock_error.empty()?"Changes affect this title and power profile only.":clock_error,100,820,32,1700);
+        Label(r,"Actual clocks may be limited by sys-clk. Refresh after applying.",100,875,27,1700);
+        Hint(r,100,980,230,"A","Apply");Hint(r,350,980,230,"B","Back");Hint(r,600,980,260,"Y","Refresh");
+    }
     void GlassShell::ReadMetrics() {
         const auto now=std::chrono::steady_clock::now();
         if(now<next_metrics||Conservative())return;
@@ -2501,7 +2582,7 @@ namespace ul::menu::ui {
                             else {remove("sdmc:/glassnx/titles.tsv.tmp");g_MenuApplication->ShowNotification("Title export failed");}
                         });break;
                     case 7:
-                        row("GlassNX","Version 0.37",[](){ShowAboutDialog();});
+                        row("GlassNX","Version 0.38",[](){ShowAboutDialog();});
                         row("Backend","Based on XorTroll's uLaunch",noop);
                         row("Safe rendering",safe_mode?"Enabled":"Disabled",[this](){ToggleSafeMode();});
                         row("Enhanced GPU glass",enhanced_glass?(quality_render?"Enabled (experimental)":"Inactive in Performance"):"Disabled",[this](){ToggleEnhancedGlass();});
@@ -2527,7 +2608,8 @@ namespace ul::menu::ui {
                {320,485,195,190,"Quiet",g_MenuApplication->IsQuietMode()?"On":"Off",[](){g_MenuApplication->SetQuietMode(!g_MenuApplication->IsQuietMode());}},
                {540,485,195,190,"Lock","",[](){g_MenuApplication->LoadMenu(MenuType::Lockscreen);}},
                {100,770,635,175,"Notifications","Recent alerts",[this](){SetPage(Page::Notifications);}},
-               {1310,630,510,100,"System settings","",[](){ShowSettingsMenu();}}};
+               {1310,630,510,100,"System settings","",[](){ShowSettingsMenu();}},
+               {1310,440,510,165,"Performance",clock_available?"CPU / GPU / Memory":"Connect sys-clk",[this](){OpenClockPanel();}}};
         } else if(page==Page::Notifications) {
             c={{430,905,510,90,"Clear alerts","",[this](){
                    hub_mode=4;hub_focus=0;hub_id=0;hits.clear();touched=true;
@@ -2637,10 +2719,10 @@ namespace ul::menu::ui {
         if(page==Page::Control){
             // Focus follows the visible shortcut grid, not the underlying vector order.
             // Sliders reserve Left/Right for value adjustment above.
-            constexpr int routes[10][4]={
-                {0,0,4,1},{1,1,0,9},{2,3,2,5},{2,4,3,6},{3,0,4,7},
-                {5,6,2,8},{5,7,3,8},{6,1,4,8},{8,9,6,8},{8,9,1,9}};
-            focus=std::clamp(focus,0,9);
+            constexpr int routes[11][4]={
+                {0,0,4,1},{1,1,0,10},{2,3,2,5},{2,4,3,6},{3,0,4,7},
+                {5,6,2,8},{5,7,3,8},{6,1,4,8},{8,9,6,8},{8,9,10,9},{1,10,1,9}};
+            focus=std::clamp(focus,0,10);
             if(down&(HidNpadButton_Left|HidNpadButton_StickLLeft))focus=routes[focus][0];
             else if(down&(HidNpadButton_Right|HidNpadButton_StickLRight))focus=routes[focus][1];
             else if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))focus=routes[focus][2];
@@ -2698,7 +2780,7 @@ namespace ul::menu::ui {
         }
         UpdateMotion();FrameDiagnostics();ReadStatus();
         if(hub_mode==1&&hub_stats_pending)ReadHubStats();
-        if(hub_mode==1||hub_mode==2||hub_mode==8||hub_mode==9||hub_mode==10||hub_mode==11||hub_mode==12||hub_mode==13){
+        if(hub_mode==1||hub_mode==2||hub_mode==8||hub_mode==9||hub_mode==10||hub_mode==11||hub_mode==12||hub_mode==13||hub_mode==14){
             if(liquid_glass.IsReady())liquid_glass.Release();
             RenderHub(r);return;
         }
@@ -2878,7 +2960,7 @@ namespace ul::menu::ui {
             if(static_cast<int>(list.size())>capacity)Label(r,std::to_string(offset/capacity+1)+"/"+std::to_string((list.size()+capacity-1)/capacity),1720,1005,30);
         } else if(page==Page::Settings || page==Page::Control || page==Page::Notifications) {
             const bool settings=page==Page::Settings,control=page==Page::Control;
-            Label(r,settings?"Settings":control?"Quick controls":"Activity",70,137,64);
+            Label(r,settings?"Settings":control?"Control Center":"Activity",70,137,64);
             if(!settings&&!control){
                 const bool quiet=g_MenuApplication->IsQuietMode();
                 IconButton(r,1420,140,400,76,"moon",quiet?"Quiet on":"Quiet off",quiet,[](){g_MenuApplication->SetQuietMode(!g_MenuApplication->IsQuietMode());});
@@ -2917,7 +2999,7 @@ namespace ul::menu::ui {
                 const bool suspended=g_GlobalSettings.IsSuspended();
                 Label(r,suspended?"Game suspended":"Shell active",1340,351,45,455);
                 Label(r,safe_mode?"Safe rendering":suspended?"Conservative rendering":!quality_render?"Performance rendering":enhanced_glass?(liquid_glass.IsReady()?"Enhanced glass (experimental)":"Enhanced glass requested"):"Standard Prism rendering",1340,422,30,455);
-                Label(r,"Clock control unavailable",1340,490,27,455);
+
                 Card(r,780,770,500,175);Label(r,"Battery",810,790,30);Label(r,battery_text,810,842,64);
                 Card(r,1310,770,510,175);Label(r,"Temperature",1340,790,30);Label(r,temperature<0?"Unavailable":std::to_string(temperature)+" C",1340,842,45);
                 Label(r,"Fan: unavailable",1340,909,27);
