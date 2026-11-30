@@ -372,6 +372,7 @@ namespace ul::menu::ui {
         if(!hub_mode)return;
         hub_mode=0;hub_focus=0;hub_id=0;power_pending=0;hits.clear();touched=true;
         hub_stats_pending=false;hub_first_played=hub_last_played=0;
+        hub_album_checked=false;hub_gradient.reset();hub_play_icon.reset();
         hub_stats_valid=false;hub_play_ns=hub_launches=0;hub_screens.clear();hub_thumbnails={};hub_album_partial=hub_album_available=false;hub_screen_page=0;
     }
     bool GlassShell::IsGameEntry(u32 index){
@@ -387,7 +388,7 @@ namespace ul::menu::ui {
             if(first!=std::string::npos)utility_name=utility_name.substr(first,utility_name.find_last_not_of(" \t\r\n")-first+1);
             bool utility=e.Is<EntryType::Application>() &&
                 (utility_name=="sphaira" || utility_name=="sphaíra" || utility_name=="sphaïra" || utility_name=="sphaîra" || utility_name=="sphaira menu" || name=="switchdrop" || name=="opennow" || name=="horizon" ||
-                 name=="youtube tv" || name=="youtube" || name=="streamfin" || name=="glassnx manager" || name=="umanager" || name=="hbmenu" || name=="homebrew menu");
+                 name=="youtube tv" || name=="youtube" || name=="streamfin" || name=="glassnx manager" || name=="umanager" || name=="hbmenu" || name=="homebrew menu" || Fold(e.control.author)=="sphaira" || Fold(e.control.author)=="sphaíra");
             if(e.Is<EntryType::Application>()) {
                 const auto it=title_categories.find(e.app_info.app_id);
                 if(it!=title_categories.end())utility=it->second==2;
@@ -455,12 +456,13 @@ namespace ul::menu::ui {
         return std::to_string(minutes/60)+"h "+std::to_string(minutes%60)+"m";
     }
     void GlassShell::ReturnGamePage(int focus_index){
-        hub_thumbnails={};hub_screens.clear();hub_screen_page=0;hub_album_available=hub_album_partial=false;
+        // Keep this title snapshot for the overview. No re-scan on Back.
+        if(hub_screen_page){hub_screen_page=0;LoadHubThumbnails();}
         hub_mode=1;hub_focus=focus_index;hits.clear();touched=true;
     }
     void GlassShell::OpenHubScreens(){
         if(Conservative()){g_MenuApplication->ShowNotification("Close the suspended game and disable Safe Mode to load screenshots");return;}
-        hub_mode=8;hub_focus=0;hub_screen_page=0;hub_screens.clear();hub_thumbnails={};
+        hub_mode=8;hub_focus=0;hub_screen_page=0;hub_screens.clear();hub_thumbnails={};hub_album_checked=true;
         hub_album_available=hub_album_partial=false;hits.clear();touched=true;
         if(R_FAILED(capsaInitialize()))return;
         for(auto storage:{CapsAlbumStorage_Nand,CapsAlbumStorage_Sd}){
@@ -504,6 +506,55 @@ namespace ul::menu::ui {
         }
         capsaExit();hits.clear();
     }
+    void GlassShell::GameHeroFade(Renderer &r,int y,int height){
+        // 1x256 straight-alpha ramp: reusable, no per-frame rasterization or GPU target.
+        if(!hub_gradient&&!Conservative()){
+            std::array<u8,256*4> pixels{};
+            for(int i=0;i<256;++i){
+                const float t=float(i)/255.f;
+                pixels[i*4]=15;pixels[i*4+1]=23;pixels[i*4+2]=38;
+                pixels[i*4+3]=static_cast<u8>(255.f*t*t*(3.f-2.f*t)+.5f);
+            }
+            auto tex=SDL_CreateTexture(pu::ui::render::GetMainRenderer(),SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,1,256);
+            if(tex){
+                if(SDL_UpdateTexture(tex,nullptr,pixels.data(),4)==0&&SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_BLEND)==0){
+                    SDL_SetTextureScaleMode(tex,SDL_ScaleModeLinear);hub_gradient=pu::sdl2::TextureHandle::New(tex);
+                }else SDL_DestroyTexture(tex);
+            }
+        }
+        if(hub_gradient)Picture(r,hub_gradient,0,y,1920,height);
+        else for(int i=0;i<16;++i){
+            const float t=float(i+1)/16.f;
+            const int top=y+i*height/16,bottom=y+(i+1)*height/16;
+            r->RenderRectangleFill({15,23,38,static_cast<u8>(255.f*t*t*(3.f-2.f*t)+.5f)},0,top,1920,bottom-top);
+        }
+    }
+    void GlassShell::GamePlayIcon(Renderer &r,int x,int y,int size){
+        // Dedicated filled triangle, independent of optional theme glyph assets.
+        if(!hub_play_icon&&!Conservative()){
+            std::array<u8,48*48*4> pixels{};
+            for(int py=0;py<48;++py)for(int px=0;px<48;++px){
+                const float edge=std::min(float(px)-8.f,36.f-float(px)-1.4f*std::abs(float(py)-23.5f));
+                const auto p=(py*48+px)*4;
+                pixels[p]=pixels[p+1]=pixels[p+2]=255;pixels[p+3]=static_cast<u8>(255.f*std::clamp(edge+.5f,0.f,1.f));
+            }
+            auto tex=SDL_CreateTexture(pu::ui::render::GetMainRenderer(),SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,48,48);
+            if(tex){
+                if(SDL_UpdateTexture(tex,nullptr,pixels.data(),48*4)==0&&SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_BLEND)==0){
+                    SDL_SetTextureScaleMode(tex,SDL_ScaleModeLinear);hub_play_icon=pu::sdl2::TextureHandle::New(tex);
+                }else SDL_DestroyTexture(tex);
+            }
+        }
+        if(hub_play_icon)Picture(r,hub_play_icon,x,y,size,size);
+        else {
+            auto rr=pu::ui::render::GetMainRenderer();
+            SDL_SetRenderDrawColor(rr,255,255,255,255);
+            for(int i=0;i<size/2;++i){
+                const int half=(size/2-i)*2/3;
+                SDL_RenderDrawLine(rr,x+size/5+i,y+size/2-half,x+size/5+i,y+size/2+half);
+            }
+        }
+    }
     void GlassShell::RenderGamePage(Renderer &r){
         const int idx=HubEntry();if(idx<0){CloseHub();return;}
         auto &e=entries->GetEntries()[idx];
@@ -512,44 +563,102 @@ namespace ul::menu::ui {
         auto wide=Conservative()?pu::sdl2::TextureHandle::Ref{}:Banner(hub_id);
         auto icon=CustomIcon(hub_id);if(!icon)icon=entries->GlassIcon(static_cast<u32>(idx),icon_budget);
         if(!icon)icon=GetDefaultApplicationIconTexture();
-        Surface(r,70,65,1780,950,42,{23,34,61,232});
-        Surface(r,95,85,1730,410,32,{36,51,81,255});
-        if(wide)RoundedArt(r,wide,95,85,1730,410,32);
-        else if(icon)RoundedArt(r,icon,1320,105,360,360,38);
-        Surface(r,115,235,1090,240,30,{12,22,42,222});
-        Label(r,"YOUR LIBRARY  /  GAME PAGE",145,255,27,1000);
-        Label(r,name,145,305,64,1000);
-        Label(r,suspended?"Suspended game":e.control.author.empty()?"Installed title":e.control.author,145,396,30,1000);
-        Button(r,1510,110,275,75,"B  Back",false,[this](){CloseHub();});
-        const auto option=[&](int i,int x,int y,int w,int h,const std::string &title,const std::string &detail){
+        const pu::ui::Color base{15,23,38,255},panel{29,42,61,242};
+        r->RenderRectangleFill(base,0,0,1920,1080);
+        // Game artwork owns the page; no wallpaper or enclosing white outline.
+        if(wide)Cover(r,wide,0,0,1920,575);
+        else {
+            r->RenderRectangleFill(AccentColor({27,43,66,255}),0,0,1920,575);
+            if(icon)RoundedArt(r,icon,1350,75,385,385,36);
+        }
+        r->RenderRectangleFill({10,16,28,58},0,0,1920,575);
+        GameHeroFade(r,165,410);
+        FillShape(r,{12,20,32,210},64,42,290,62,31);
+        Hint(r,82,52,255,"B","Library");
+        hits.push_back({64,42,290,62,[this](){CloseHub();}});
+        FillShape(r,{12,20,32,210},1510,42,345,62,31);
+        Label(r,suspended?"SUSPENDED":"YOUR LIBRARY",1682,60,27,315,true);
+        if(icon)RoundedArt(r,icon,76,338,132,132,21);
+        Label(r,name,235,329,64,1570);
+        Label(r,e.control.author.empty()?"Installed title":e.control.author,239,414,30,1350);
+        const auto action=[&](int i,int x,int y,int w,int h,const std::string &title,const std::string &detail,const std::string &glyph){
             const bool sel=hub_focus==i;
-            Surface(r,x,y,w,h,26,i==0?pu::ui::Color{48,115,92,245}:sel?AccentColor({79,117,175,235}):pu::ui::Color{43,58,91,210},sel);
-            if(i==0){Glyph(r,"play",x+20,y+22,48);Label(r,title,x+90,y+12,42,w-110);}
-            else Label(r,title,x+23,y+12,37,w-46);
-            if(!detail.empty())Label(r,detail,x+(i==0?90:23),y+59,27,w-(i==0?110:46));
+            const auto tint=i==0?pu::ui::Color{43,125,93,255}:sel?AccentColor({52,79,113,255}):panel;
+            FillShape(r,tint,x,y,w,h,24);
+            if(sel)OutlineShape(r,{225,239,255,235},x,y,w,h,24);
+            if(i==0){
+                GamePlayIcon(r,x+24,y+(h-55)/2,55);
+                Label(r,title,x+98,y+(h-58)/2,45,w-116);
+            }else{
+                if(!glyph.empty())Glyph(r,glyph,x+20,y+20,40);
+                Label(r,title,x+(glyph.empty()?22:76),y+12,37,w-(glyph.empty()?44:94));
+                if(!detail.empty())Label(r,detail,x+22,y+63,27,w-44);
+            }
             hits.push_back({x,y,w,h,[this,i](){hub_focus=i;HubAction(i);}});
         };
-        option(0,115,520,375,112,suspended?"Resume":"Play","Open game");
-        Surface(r,510,520,395,112,26,{43,58,91,210});
-        Label(r,"PLAY TIME",535,533,27,345);
-        Label(r,HubPlaytime(),535,575,37,345);
-        Surface(r,925,520,395,112,26,{43,58,91,210});
-        Label(r,"TIMES LAUNCHED",950,533,27,345);
-        Label(r,hub_stats_valid?std::to_string(hub_launches):"Unavailable",950,575,37,345);
-        option(1,1340,520,465,112,Favorite(hub_id)?"Favorited":"Add favorite","Collection shortcut");
-        option(4,115,652,535,122,"Screenshots","Your Switch Album");
+        action(0,76,492,342,108,suspended?"Resume":"Play","","play");
+        // Statistics are text, not faux buttons.
+        Label(r,"PLAY TIME",460,502,27,300);Label(r,HubPlaytime(),460,539,45,300);
+        Label(r,"LAUNCHES",795,502,27,220);Label(r,hub_stats_valid?std::to_string(hub_launches):"Unavailable",795,539,45,240);
+        Label(r,"LAST PLAYED",1070,502,27,365);Label(r,HubDate(hub_last_played),1070,545,37,370);
+        action(1,1510,492,334,108,Favorite(hub_id)?"Favorited":"Favorite",Favorite(hub_id)?"In your collection":"Add to collection","star");
+        r->RenderRectangleFill({56,74,98,160},76,626,1768,2);
+        // Content-first dashboard with live milestone badges and optional Album previews.
         const auto hours=hub_play_ns/3600000000000ULL;
-        const int earned=int(hub_launches>=1)+int(hub_launches>=5)+int(hub_launches>=20)+int(hours>=1)+int(hours>=10)+int(hours>=50);
-        option(5,670,652,535,122,"Achievements",hub_stats_valid?std::to_string(earned)+" / 6 milestones earned":"Local activity milestones");
-        option(2,1225,652,580,122,"Artwork Studio","Cover and hero art");
+        const bool earned[]={hub_launches>=1,hub_launches>=5,hub_launches>=20,hours>=1,hours>=10,hours>=50};
+        int count=0;for(bool v:earned)if(v&&hub_stats_valid)++count;
+        const bool shot_focus=hub_focus==4,achievement_focus=hub_focus==5;
+        FillShape(r,shot_focus?AccentColor({48,67,96,255}):panel,76,650,860,252,28);
+        if(shot_focus)OutlineShape(r,{225,239,255,235},76,650,860,252,28);
+        Label(r,"Screenshots",100,669,37,595);
+        Label(r,hub_album_checked?(hub_album_available?std::to_string(hub_screens.size())+(hub_album_partial?"+ captures":" captures"):"Album unavailable"):"Open gallery",620,681,27,285,false);
+        // Right-side prompt is aligned within the panel instead of over the art.
+        if(!hub_album_checked){
+            Glyph(r,"album",104,747,64);
+            Label(r,"Your captured moments",186,742,37,710);
+            Label(r,"Open to load this game's Album screenshots.",186,798,27,710);
+        }else if(hub_screens.empty()){
+            Glyph(r,"album",104,747,64);
+            Label(r,hub_album_available?"No screenshots found":"Album unavailable",186,742,37,710);
+            Label(r,"Open the gallery to check again.",186,798,27,710);
+        }else{
+            for(size_t i=0;i<3&&i<hub_screens.size();++i){
+                const int x=100+int(i)*270;
+                if(hub_thumbnails[i])RoundedArt(r,hub_thumbnails[i],x,735,252,142,15);
+                else {FillShape(r,{42,56,78,255},x,735,252,142,15);Glyph(r,"album",x+103,782,46);}
+            }
+        }
+        hits.push_back({76,650,860,252,[this](){hub_focus=4;HubAction(4);}});
+        FillShape(r,achievement_focus?AccentColor({48,67,96,255}):panel,960,650,884,252,28);
+        if(achievement_focus)OutlineShape(r,{225,239,255,235},960,650,884,252,28);
+        Label(r,"Achievements",984,669,37,520);
+        Label(r,hub_stats_valid?std::to_string(count)+" / 6":"Unknown",1640,680,30,175);
+        FillShape(r,{65,78,99,255},984,730,836,9,4);
+        if(count)FillShape(r,{110,207,162,255},984,730,836*count/6,9,4);
+        for(int i=0;i<6;++i){
+            const int x=984+i*140;
+            const bool done=hub_stats_valid&&earned[i];
+            FillShape(r,done?pu::ui::Color{69,103,91,255}:pu::ui::Color{43,55,74,255},x,760,118,82,18);
+            Glyph(r,done?"star":"lock",x+37,778,44);
+        }
+        Label(r,"Local playtime and launch milestones",984,858,27,820);
+        hits.push_back({960,650,884,252,[this](){hub_focus=5;HubAction(5);}});
         const auto cat=title_categories.find(hub_id);
-        option(3,115,794,535,100,"Library category",cat==title_categories.end()?"Automatic":cat->second==1?"Game":"App");
-        Label(r,"Last played  /  "+HubDate(hub_last_played),690,806,30,1090);
-        Label(r,"First played  /  "+HubDate(hub_first_played),690,854,27,1090);
-        Hint(r,115,938,190,"A",hub_focus==0?(suspended?"Resume":"Play"):"Select");Hint(r,330,938,180,"B","Back");Hint(r,535,938,270,"D","Navigate");Hint(r,835,938,310,"Y","Refresh stats");
+        const auto compact=[&](int i,int x,int w,const std::string &title){
+            const bool sel=hub_focus==i;
+            FillShape(r,sel?AccentColor({52,79,113,255}):panel,x,923,w,68,20);
+            if(sel)OutlineShape(r,{225,239,255,235},x,923,w,68,20);
+            Label(r,title,x+20,939,30,w-40);
+            hits.push_back({x,923,w,68,[this,i](){hub_focus=i;HubAction(i);}});
+        };
+        compact(2,76,360,"Artwork Studio");
+        compact(3,454,530,std::string("Category: ")+(cat==title_categories.end()?"Automatic":cat->second==1?"Game":"App"));
+        Label(r,"First played  /  "+HubDate(hub_first_played),1015,943,27,829);
+        Hint(r,76,1011,220,"A",hub_focus==0?(suspended?"Resume":"Play"):"Select");
+        Hint(r,315,1011,190,"B","Back");Hint(r,520,1011,250,"D","Navigate");Hint(r,790,1011,320,"Y","Refresh stats");
     }
     void GlassShell::RenderHubScreens(Renderer &r){
-        Surface(r,95,80,1730,920,48,{23,34,61,232});
+        r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
         Label(r,"Screenshots",155,123,64,1100);
         const int idx=HubEntry();if(idx<0){CloseHub();return;}
         Label(r,DisplayName(static_cast<u32>(idx)),155,210,37,1150);
@@ -559,7 +668,7 @@ namespace ul::menu::ui {
         if(!count)Label(r,hub_album_available?"No matching screenshots in accessible Album storage.":"Open the system Album to view your captures.",155,425,37,1500);
         for(size_t i=0;i<4&&hub_screen_page*4+i<count;++i){
             const int x=155+static_cast<int>(i%2)*805,y=325+static_cast<int>(i/2)*280;
-            Surface(r,x,y,775,260,26,{43,58,91,210});
+            FillShape(r,{29,42,61,255},x,y,775,260,26);
             if(hub_thumbnails[i])RoundedArt(r,hub_thumbnails[i],x+12,y+10,435,244,20);
             else Label(r,"Preview unavailable",x+30,y+105,30,400);
             const auto &d=hub_screens[hub_screen_page*4+i].datetime;
@@ -576,7 +685,7 @@ namespace ul::menu::ui {
         Hint(r,665,915,240,"LR","Pages");
     }
     void GlassShell::RenderHubMilestones(Renderer &r){
-        Surface(r,95,80,1730,920,48,{23,34,61,232});
+        r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
         Label(r,"Achievements",155,123,64,1100);
         const int idx=HubEntry();if(idx<0){CloseHub();return;}
         Label(r,DisplayName(static_cast<u32>(idx)),155,210,37,1150);
@@ -591,7 +700,7 @@ namespace ul::menu::ui {
         for(int i=0;i<6;++i){
             const int x=155+(i%3)*540,y=405+(i/3)*220;
             const bool done=hub_stats_valid&&earned[i];
-            Surface(r,x,y,510,190,28,done?AccentColor({79,117,175,235}):pu::ui::Color{43,58,91,210},done);
+            FillShape(r,done?pu::ui::Color{44,77,66,255}:pu::ui::Color{29,42,61,255},x,y,510,190,28);
             Glyph(r,done?"star":"lock",x+25,y+25,58);
             Label(r,names[i],x+100,y+20,37,385);
             Label(r,descs[i],x+100,y+70,27,385);
@@ -849,7 +958,7 @@ namespace ul::menu::ui {
             if(down&HidNpadButton_Y){ReadHubStats();return;}
             // Focus order follows the visual grid: Play, Favorite, Screenshots,
             // Achievements, Artwork, Category.
-            constexpr int routes[6][4]={{0,1,0,4},{0,1,1,2},{5,2,1,3},{3,3,4,3},{4,5,0,3},{4,2,0,3}};
+            constexpr int routes[6][4]={{0,1,0,4},{0,1,1,5},{2,3,4,2},{2,3,5,3},{4,5,0,2},{4,5,1,3}};
             hub_focus=std::clamp(hub_focus,0,5);
             if(down&(HidNpadButton_Left|HidNpadButton_StickLLeft))hub_focus=routes[hub_focus][0];
             else if(down&(HidNpadButton_Right|HidNpadButton_StickLRight))hub_focus=routes[hub_focus][1];
@@ -2039,7 +2148,7 @@ namespace ul::menu::ui {
                             else {remove("sdmc:/glassnx/titles.tsv.tmp");g_MenuApplication->ShowNotification("Title export failed");}
                         });break;
                     case 7:
-                        row("GlassNX","Version 0.33",[](){ShowAboutDialog();});
+                        row("GlassNX","Version 0.34",[](){ShowAboutDialog();});
                         row("Backend","Based on XorTroll's uLaunch",noop);
                         row("Safe rendering",safe_mode?"Enabled":"Disabled",[this](){ToggleSafeMode();});
                         row("Enhanced GPU glass",enhanced_glass?(quality_render?"Enabled (experimental)":"Inactive in Performance"):"Disabled",[this](){ToggleEnhancedGlass();});
@@ -2233,7 +2342,8 @@ namespace ul::menu::ui {
         }
         UpdateMotion();FrameDiagnostics();ReadStatus();
         if(hub_mode==1&&hub_stats_pending)ReadHubStats();
-        if(files_open||hub_mode==1||hub_mode==3||hub_mode==7||hub_mode==8||hub_mode==9){
+        if(hub_mode==1){RenderGamePage(r);return;}
+        if(files_open||hub_mode==3||hub_mode==7||hub_mode==8||hub_mode==9){
             Picture(r,ActiveWallpaper(),0,0,1920,1080);
             const auto tint=WallpaperTint();if(tint.a)r->RenderRectangleFill(tint,0,0,1920,1080);
             if(files_open)RenderFiles(r);else if(hub_mode==7)RenderThemeStudio(r);else RenderHub(r);
