@@ -20,12 +20,8 @@ namespace ul::menu::ui {
             pu::ui::elm::TextBlock::Ref notification_heading;
             pu::ui::elm::TextBlock::Ref older_notification;
             GlassSystemPanel::Ref older_panel;
-            pu::ui::elm::Image::Ref connection_top_icon;
-            MultiTextBlock::Ref time_mtext;
             pu::ui::elm::TextBlock::Ref date_text;
             pu::ui::elm::TextBlock::Ref battery_text;
-            pu::ui::elm::Image::Ref battery_top_icon;
-            pu::ui::elm::Image::Ref battery_charging_top_icon;
 
         public:
             LockscreenMenuLayout();
