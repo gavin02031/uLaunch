@@ -54,3 +54,6 @@ Open Settings > Appearance > Theme Studio; navigate every tile with D-pad and to
 
 ## v0.32 game page acceptance
 Open Game Hub via right-stick on several installed titles, compare playtime and launches to the same Nintendo profile, verify no fake zero on denied service, refresh Y, switch profiles and reopen. Exercise all six actions and directional routes, touch, B back, artwork/category changes, launch/resume and suspended behavior. Check captures for exact title ID in NAND/SD and no unrelated images, empty/unavailable/partial scan, L/R pagination, thumbnail decode errors and X Album; repeat with missing SD and suspended game. Verify all six milestones against real playtime and launches and unknown status on failed query. Measure Home and game page performance at stock clocks; verify package and baseline lifecycle.
+
+## v0.33
+Test A and touch on games, folders, utilities, search results and suspended titles; verify Play, Quick play, B, HOME and Safe Mode. Check dates against system history and missing statistics. Verify no double activation, all game page actions, performance and release package.
