@@ -3,6 +3,7 @@
 #include <map>
 #include <array>
 #include <memory>
+#include <SDL2/SDL_mixer.h>
 #include <ul/glassnx/FileBrowser.hpp>
 #include <ul/glassnx/AchievementJournal.hpp>
 #include <ul/menu/ui/ui_ArtworkClient.hpp>
@@ -59,6 +60,28 @@ namespace ul::menu::ui {
         void TitleOptions();
         bool IsGameEntry(u32 index);
         void OpenEntry(u32 index);
+        std::map<u64,unsigned> launch_prefs;
+        unsigned LaunchFlags(u64 id) const;
+        void LaunchTitle(u32 index);
+        void ToggleLaunchFlag(unsigned flag);
+        void RenderGameSettings(Renderer &r);
+        bool system_sounds=false;
+        Mix_Chunk *prism_sound=nullptr;
+        int prism_channel=-1;
+        void PlayPrismSound(int kind);
+        void ReleasePrismSound();
+        void ToggleSystemSounds();
+        std::vector<std::string> music_tracks;
+        int music_focus=0,music_current=-1,music_volume=65,music_previous_volume=MIX_MAX_VOLUME;
+        bool music_owned=false;
+        Mix_Music *music_handle=nullptr;
+        std::string music_error;
+        void OpenMusic();
+        void ScanMusic();
+        void StopMusic(bool restore);
+        void PlayMusicTrack(int index);
+        void MusicInput(u64 down);
+        void RenderMusic(Renderer &r);
         void OpenGamePage(u32 index);
         u64 hub_last_played=0,hub_first_played=0;
         bool hub_stats_pending=false,hub_album_checked=false;
@@ -260,6 +283,7 @@ namespace ul::menu::ui {
         void ToggleRadio(bool wifi);
     public:
         GlassShell(EntryMenu::Ref entries, std::function<void(u32)> launch, std::function<void()> legacy,std::function<void()> back,std::function<void()> close);
+        ~GlassShell();
         PU_SMART_CTOR(GlassShell)
         s32 GetX() override {return 0;}
         s32 GetY() override {return 0;}
