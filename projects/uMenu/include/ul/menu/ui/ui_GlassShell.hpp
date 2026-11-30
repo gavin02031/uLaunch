@@ -61,6 +61,7 @@ namespace ul::menu::ui {
         void OpenGamePage(u32 index);
         u64 hub_last_played=0,hub_first_played=0;
         bool hub_stats_pending=false,hub_album_checked=false;
+        bool hub_gradient_attempted=false,hub_play_attempted=false;
         pu::sdl2::TextureHandle::Ref hub_gradient,hub_play_icon;
         void GameHeroFade(Renderer &r,int y,int height);
         void GamePlayIcon(Renderer &r,int x,int y,int size);

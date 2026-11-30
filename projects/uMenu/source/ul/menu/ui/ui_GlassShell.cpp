@@ -372,7 +372,7 @@ namespace ul::menu::ui {
         if(!hub_mode)return;
         hub_mode=0;hub_focus=0;hub_id=0;power_pending=0;hits.clear();touched=true;
         hub_stats_pending=false;hub_first_played=hub_last_played=0;
-        hub_album_checked=false;hub_gradient.reset();hub_play_icon.reset();
+        hub_album_checked=false;hub_gradient_attempted=hub_play_attempted=false;hub_gradient.reset();hub_play_icon.reset();
         hub_stats_valid=false;hub_play_ns=hub_launches=0;hub_screens.clear();hub_thumbnails={};hub_album_partial=hub_album_available=false;hub_screen_page=0;
     }
     bool GlassShell::IsGameEntry(u32 index){
@@ -508,7 +508,8 @@ namespace ul::menu::ui {
     }
     void GlassShell::GameHeroFade(Renderer &r,int y,int height){
         // 1x256 straight-alpha ramp: reusable, no per-frame rasterization or GPU target.
-        if(!hub_gradient&&!Conservative()){
+        if(!hub_gradient&&!hub_gradient_attempted&&!Conservative()){
+            hub_gradient_attempted=true;
             std::array<u8,256*4> pixels{};
             for(int i=0;i<256;++i){
                 const float t=float(i)/255.f;
@@ -531,7 +532,8 @@ namespace ul::menu::ui {
     }
     void GlassShell::GamePlayIcon(Renderer &r,int x,int y,int size){
         // Dedicated filled triangle, independent of optional theme glyph assets.
-        if(!hub_play_icon&&!Conservative()){
+        if(!hub_play_icon&&!hub_play_attempted&&!Conservative()){
+            hub_play_attempted=true;
             std::array<u8,48*48*4> pixels{};
             for(int py=0;py<48;++py)for(int px=0;px<48;++px){
                 const float edge=std::min(float(px)-8.f,36.f-float(px)-1.4f*std::abs(float(py)-23.5f));
@@ -611,7 +613,7 @@ namespace ul::menu::ui {
         FillShape(r,shot_focus?AccentColor({48,67,96,255}):panel,76,650,860,252,28);
         if(shot_focus)OutlineShape(r,{225,239,255,235},76,650,860,252,28);
         Label(r,"Screenshots",100,669,37,595);
-        Label(r,hub_album_checked?(hub_album_available?std::to_string(hub_screens.size())+(hub_album_partial?"+ captures":" captures"):"Album unavailable"):"Open gallery",620,681,27,285,false);
+        Label(r,hub_album_checked?(hub_album_available?std::to_string(hub_screens.size())+(hub_album_partial?" found (partial)":" captures"):"Album unavailable"):"Open gallery",620,681,27,285,false);
         // Right-side prompt is aligned within the panel instead of over the art.
         if(!hub_album_checked){
             Glyph(r,"album",104,747,64);
@@ -656,6 +658,7 @@ namespace ul::menu::ui {
         Label(r,"First played  /  "+HubDate(hub_first_played),1015,943,27,829);
         Hint(r,76,1011,220,"A",hub_focus==0?(suspended?"Resume":"Play"):"Select");
         Hint(r,315,1011,190,"B","Back");Hint(r,520,1011,250,"D","Navigate");Hint(r,790,1011,320,"Y","Refresh stats");
+        if(diagnostics){char stats[96]={};snprintf(stats,sizeof(stats),"%.1f FPS | %.0f%% late",display_fps,display_late);Label(r,stats,1430,1022,27,414); }
     }
     void GlassShell::RenderHubScreens(Renderer &r){
         r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
@@ -2342,8 +2345,11 @@ namespace ul::menu::ui {
         }
         UpdateMotion();FrameDiagnostics();ReadStatus();
         if(hub_mode==1&&hub_stats_pending)ReadHubStats();
-        if(hub_mode==1){RenderGamePage(r);return;}
-        if(files_open||hub_mode==3||hub_mode==7||hub_mode==8||hub_mode==9){
+        if(hub_mode==1||hub_mode==8||hub_mode==9){
+            if(liquid_glass.IsReady())liquid_glass.Release();
+            RenderHub(r);return;
+        }
+        if(files_open||hub_mode==3||hub_mode==7){
             Picture(r,ActiveWallpaper(),0,0,1920,1080);
             const auto tint=WallpaperTint();if(tint.a)r->RenderRectangleFill(tint,0,0,1920,1080);
             if(files_open)RenderFiles(r);else if(hub_mode==7)RenderThemeStudio(r);else RenderHub(r);
