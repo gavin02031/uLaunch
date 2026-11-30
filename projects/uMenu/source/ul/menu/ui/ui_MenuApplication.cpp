@@ -269,6 +269,7 @@ namespace ul::menu::ui {
     }
 
     void MenuApplication::LoadMenu(const MenuType type, const bool fade, MenuFadeCallback fade_cb) {
+        if(this->main_menu_lyt)this->main_menu_lyt->StopGlassAudio();
         this->StopPlayBgm();
 
         if(fade) {

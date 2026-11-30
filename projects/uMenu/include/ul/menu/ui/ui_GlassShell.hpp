@@ -131,6 +131,9 @@ namespace ul::menu::ui {
         void RenderHubScreens(Renderer &r);
         void RenderHubMilestones(Renderer &r);
         std::string HubPlaytime() const;
+        size_t profile_unlocks=0,profile_tracked=0;
+        u64 profile_minutes=0,profile_launches=0;
+        std::vector<std::pair<u64,u64>> profile_showcase;
         void OpenProfileOverview();
         void CloseHub();
         void HubInput(u64 down,pu::ui::TouchPoint touch);
@@ -293,7 +296,8 @@ namespace ul::menu::ui {
         void MarkListDirty(){list_dirty=true;cached_names.clear();}
         void RecordLaunch(u64 id);
         void PrepareTransition();
-        void Invalidate() {CloseFiles();MarkListDirty();CloseHub();CloseGallery();keyboard_open=false;keyboard_draft.clear();close_sheet=false;dock_focus=-1;focus=0;offset=0;animated_focus=-1;alert_offset=0;texts.clear();hits.clear();custom_icons.clear();banner.reset();hero_frost.reset();banner_checked=false;}
+        void StopAudioForTransition();
+        void Invalidate() {StopAudioForTransition();CloseFiles();MarkListDirty();CloseHub();CloseGallery();keyboard_open=false;keyboard_draft.clear();close_sheet=false;dock_focus=-1;focus=0;offset=0;animated_focus=-1;alert_offset=0;texts.clear();hits.clear();custom_icons.clear();banner.reset();hero_frost.reset();banner_checked=false;}
         void HandleInput(u64 down, pu::ui::TouchPoint touch);
         void OnRender(Renderer &r,const s32 x,const s32 y) override;
         void OnInput(const u64,const u64,const u64,const pu::ui::TouchPoint) override {}

@@ -61,7 +61,8 @@ namespace ul::menu::ui {
         if(auto fp=fopen("sdmc:/glassnx/quality-render","rb")){quality_render=true;fclose(fp);}
         last_conservative=Conservative();}
 
-    GlassShell::~GlassShell(){StopMusic(false);ReleasePrismSound();}
+    GlassShell::~GlassShell(){StopAudioForTransition();}
+    void GlassShell::StopAudioForTransition(){StopMusic(false);ReleasePrismSound();if(hub_mode==13){hub_mode=0;music_tracks.clear();hits.clear();touched=true;}}
     unsigned GlassShell::LaunchFlags(u64 id) const{
         const auto it=launch_prefs.find(id);return it==launch_prefs.end()?0:it->second;
     }
@@ -223,7 +224,7 @@ namespace ul::menu::ui {
     bool GlassShell::Conservative() const {return safe_mode||g_GlobalSettings.IsSuspended();}
     void GlassShell::ClearMaterials(){materials.clear();material_bytes=0;surface_cache.clear();surface_bytes=0;}
     void GlassShell::PrepareTransition(){
-        StopMusic(false);ReleasePrismSound();CloseFiles();MarkListDirty();shape_cache.clear();shape_bytes=0;
+        StopAudioForTransition();CloseFiles();MarkListDirty();shape_cache.clear();shape_bytes=0;
         CloseHub();CloseGallery();keyboard_open=false;keyboard_draft.clear();close_sheet=false;dock_focus=-1;
         liquid_glass.Release();ClearMaterials();texts.clear();custom_icons.clear();banner.reset();hero_frost.reset();banner_checked=false;
         theme_previews.clear();drag_slider=-1;focus_lift=0;focus_velocity=0;nav_velocity=0;dock_lift.fill(0);dock_velocity.fill(0);
@@ -987,6 +988,17 @@ namespace ul::menu::ui {
     }
     void GlassShell::OpenProfileOverview(){
         CloseHub();EnsureAchievementJournal();
+            profile_unlocks=0;profile_minutes=profile_launches=0;profile_tracked=0;
+            profile_showcase.clear();
+            if(achievement_ready)for(const auto &p:achievement_journal.titles){
+                if(!p.second.observed)continue;
+                ++profile_tracked;
+                profile_minutes+=std::min<u64>(p.second.minutes,52560000ULL);
+                profile_launches+=std::min<u64>(p.second.launches,100000000ULL);
+                unsigned earned=0;for(auto date:p.second.unlocked)if(date)++earned;
+                profile_unlocks+=earned;if(earned)profile_showcase.push_back({p.first,earned});
+            }
+            std::sort(profile_showcase.begin(),profile_showcase.end(),[](const auto &a,const auto &b){return a.second==b.second?a.first<b.first:a.second>b.second;});
         hub_mode=2;hub_focus=0;hub_id=0;hits.clear();touched=true;
     }
     void GlassShell::SetHubCategory(int category){
@@ -1196,7 +1208,7 @@ namespace ul::menu::ui {
         }
         if(hub_mode==3){
             if(action>=0&&action<=2)SetHubCategory(action);
-            else {hub_mode=1;hub_focus=3;hits.clear();touched=true;}
+            else {hub_mode=12;hub_focus=3;hits.clear();touched=true;}
             return;
         }
         const int idx=HubEntry();
@@ -1303,7 +1315,7 @@ namespace ul::menu::ui {
             Label(r,detail,x+28,y+61,27,w-60);
             hits.push_back({x,y,w,h,[this,i](){hub_focus=i;HubAction(i);}});
         };
-        Button(r,1490,112,275,82,"B  Back",false,[this](){if(hub_mode==3){hub_mode=1;hub_focus=3;hits.clear();touched=true;}else if(hub_mode==6)OpenPowerSheet();else CloseHub();});
+        Button(r,1490,112,275,82,"B  Back",false,[this](){if(hub_mode==3){hub_mode=12;hub_focus=3;hits.clear();touched=true;}else if(hub_mode==6)OpenPowerSheet();else CloseHub();});
         if(hub_mode==5||hub_mode==6){
             const bool confirm=hub_mode==6,restart=power_pending==2;
             Label(r,confirm?(restart?"Restart console?":"Power off console?"):"Power center",155,123,64,1200);
@@ -1335,17 +1347,9 @@ namespace ul::menu::ui {
             RoundedArt(r,GetSelectedUserIconTexture(),100,195,176,176,88);
             Label(r,"Your collection",310,212,52,1200);
             Label(r,"Selected Nintendo profile  /  Local activity",315,288,30,1300);
-            size_t unlocks=0;u64 minutes=0,launches=0;size_t tracked=0;
-            std::vector<std::pair<u64,u64>> showcase;
-            if(achievement_ready)for(const auto &p:achievement_journal.titles){
-                if(!p.second.observed)continue;
-                ++tracked;
-                minutes+=std::min<u64>(p.second.minutes,52560000ULL);
-                launches+=std::min<u64>(p.second.launches,100000000ULL);
-                unsigned earned=0;for(auto date:p.second.unlocked)if(date)++earned;
-                unlocks+=earned;if(earned)showcase.push_back({p.first,earned});
-            }
-            std::sort(showcase.begin(),showcase.end(),[](const auto &a,const auto &b){return a.second==b.second?a.first<b.first:a.second>b.second;});
+            const auto &showcase=profile_showcase;
+            const auto unlocks=profile_unlocks,tracked=profile_tracked;
+            const auto minutes=profile_minutes,launches=profile_launches;
             const std::string values[]={achievement_ready?std::to_string(tracked):"Unavailable",achievement_ready?std::to_string(minutes/60)+"h "+std::to_string(minutes%60)+"m":"Unavailable",achievement_ready?std::to_string(unlocks):"Unavailable",achievement_ready?std::to_string(launches):"Unavailable"};
             const char *labels[]={"TRACKED GAMES","OBSERVED PLAYTIME","ACHIEVEMENTS","OBSERVED LAUNCHES"};
             for(int k=0;k<4;++k){const int x=100+k*435;FillShape(r,{29,42,61,255},x,400,410,125,23);Label(r,labels[k],x+24,413,27,365);Label(r,values[k],x+24,455,45,365);}
@@ -2581,7 +2585,7 @@ namespace ul::menu::ui {
             }
             for(const auto &hit:hits)if(touch.HitsRegion(hit.x,hit.y,hit.w,hit.h)) {auto action=hit.action;action();return;}
         }
-        if(down&HidNpadButton_Minus){legacy();return;}
+        if(down&HidNpadButton_Minus){StopAudioForTransition();legacy();return;}
         if(down&(HidNpadButton_ZL|HidNpadButton_ZR)){if(page==Page::Control)Back();else SetPage(Page::Control);return;}
         if((down&HidNpadButton_Plus)&&page!=Page::Apps){if(page==Page::Notifications)Back();else SetPage(Page::Notifications);return;}
         if(down&HidNpadButton_B){if(dock_focus>=0){dock_focus=-1;return;}Back();return;}

@@ -836,6 +836,7 @@ namespace ul::menu::ui {
     }
 
     void MainMenuLayout::DisposeSfx() {
+        StopGlassAudio();
         pu::audio::DestroySfx(this->post_suspend_sfx);
         pu::audio::DestroySfx(this->cursor_move_sfx);
         pu::audio::DestroySfx(this->page_move_sfx);
@@ -869,6 +870,7 @@ namespace ul::menu::ui {
 
     void MainMenuLayout::SetGlassMode(bool enabled) {
         this->glass_mode = enabled;
+        if(!enabled)StopGlassAudio();
         if(this->glass_shell)this->glass_shell->MarkListDirty();
         this->glass_shell->SetVisible(enabled);
         // The legacy capture must never be composited over GlassNX HOME.
