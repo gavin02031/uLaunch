@@ -137,6 +137,11 @@ jobs:
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include -Ilibs/json/single_include/nlohmann tests/store_queue.cpp -o /tmp/glassnx-store-queue-test
         /tmp/glassnx-store-queue-test
 
+    - name: Validate large file split boundaries
+      run: |
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/store_parts.cpp -o /tmp/glassnx-parts-test
+        /tmp/glassnx-parts-test
+
     - name: Validate release notes
       run: python3 tools/glassnx_release_notes.py test
 

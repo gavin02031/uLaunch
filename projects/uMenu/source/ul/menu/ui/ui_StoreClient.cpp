@@ -1,4 +1,6 @@
 #include <ul/menu/ui/ui_StoreClient.hpp>
+#include <ul/glassnx/StoreParts.hpp>
+#include <unistd.h>
 #include <switch/crypto/sha256.h>
 #include <curl/curl.h>
 #include <json.hpp>
@@ -13,7 +15,6 @@ namespace ul::menu::store {
         using namespace ul::glassnx;
         constexpr const char *CA="sdmc:/glassnx/cacert.pem";
         constexpr const char *Root="sdmc:/glassnx/store";
-        constexpr u64 MaxTransfer=0xffffffffULL;
         constexpr u64 Reserve=16ULL*1024*1024;
         std::string Path(const char *name){return std::string(Root)+"/"+name;}
         bool Regular(const std::string &path){struct stat st{};return stat(path.c_str(),&st)==0&&S_ISREG(st.st_mode);}
@@ -44,27 +45,64 @@ namespace ul::menu::store {
             }
             remove(old.c_str());return true;
         }
+        bool Exists(const std::string &path){struct stat st{};return stat(path.c_str(),&st)==0;}
+        bool Directory(const std::string &path){struct stat st{};return stat(path.c_str(),&st)==0&&S_ISDIR(st.st_mode);}
+        std::string PartPath(const std::string &dir,u64 i){return dir+"/"+StorePartName(i);}
+        std::string DigestHex(Sha256Context &hash){
+            u8 digest[32]{};sha256ContextGetHash(&hash,digest);
+            const char *hex="0123456789abcdef";std::string actual;
+            for(auto b:digest){actual+=hex[b>>4];actual+=hex[b&15];}
+            return actual;
+        }
         struct Transfer {
             Job &job;
-            std::string body;
+            std::string body,stage;
             FILE *file=nullptr;
             Sha256Context hash{};
-            u64 count=0,limit=0;
+            u64 count=0,limit=0,opened=0;
+            bool disk=false,split=false;
+            bool Close(){
+                if(!file)return true;
+                const bool ok=fclose(file)==0;file=nullptr;return ok;
+            }
+            bool Open(){
+                const auto path=split?PartPath(stage,opened):stage;
+                if(Exists(path))return false;
+                file=fopen(path.c_str(),"wb");
+                if(file)++opened;
+                return file!=nullptr;
+            }
+            void Cleanup(){
+                Close();
+                if(split){
+                    for(u64 i=0;i<opened;++i)remove(PartPath(stage,i).c_str());
+                    remove((stage+"/manifest.json").c_str());
+                    rmdir(stage.c_str());
+                }else if(opened)remove(stage.c_str());
+            }
         };
         size_t Write(char *data,size_t size,size_t count,void *opaque){
             auto &t=*static_cast<Transfer*>(opaque);
             if(t.job.cancel.load()||(size&&count>SIZE_MAX/size))return 0;
             const size_t n=size*count;
             if(n>t.limit-t.count)return 0;
-            if(t.file){
-                if(fwrite(data,1,n,t.file)!=n)return 0;
-                sha256ContextUpdate(&t.hash,data,n);
-            }else t.body.append(data,n);
-            t.count+=n;t.job.received.store(t.count);return n;
+            if(t.disk){
+                size_t offset=0;
+                while(offset<n){
+                    if(t.job.cancel.load())return 0;
+                    if(!t.file&&!t.Open())return 0;
+                    const auto span=static_cast<size_t>(StoreWriteSpan(t.limit,t.count,n-offset));
+                    if(!span||fwrite(data+offset,1,span,t.file)!=span)return 0;
+                    sha256ContextUpdate(&t.hash,data+offset,span);
+                    t.count+=span;offset+=span;
+                    if(t.split&&t.count%StorePartBytes==0&&!t.Close())return 0;
+                }
+            }else{t.body.append(data,n);t.count+=n;}
+            t.job.received.store(t.count);return n;
         }
         int Progress(void *opaque,curl_off_t total,curl_off_t,curl_off_t,curl_off_t){
             auto &t=*static_cast<Transfer*>(opaque);
-            if(!t.file&&total>0)t.job.total.store(static_cast<u64>(total));
+            if(!t.disk&&total>0)t.job.total.store(static_cast<u64>(total));
             return t.job.cancel.load()?1:0;
         }
         bool Request(const std::string &url,Transfer &t,std::string &message){
@@ -87,7 +125,8 @@ namespace ul::menu::store {
             curl_easy_setopt(c,CURLOPT_REDIR_PROTOCOLS,CURLPROTO_HTTPS);
 #endif
             curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT,8L);
-            curl_easy_setopt(c,CURLOPT_TIMEOUT,t.file?1800L:25L);
+            // Disk transfers may take hours; retain connect and low-speed timeouts.
+            curl_easy_setopt(c,CURLOPT_TIMEOUT,t.disk?0L:25L);
             curl_easy_setopt(c,CURLOPT_LOW_SPEED_LIMIT,128L);
             curl_easy_setopt(c,CURLOPT_LOW_SPEED_TIME,12L);
             curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);
@@ -117,9 +156,11 @@ namespace ul::menu::store {
         if(!Read(Path("source.txt"),2048,source))Read(Path("source.txt.old"),2048,source);
         return StoreHttpsUrl(source)?source:std::string{};
     }
-    std::string DownloadPath(const StoreItem &item){return Path("downloads/")+item.id+"-"+item.sha256.substr(0,16)+".download";}
+    std::string DownloadPath(const StoreItem &item){
+        return Path("downloads/")+item.id+"-"+item.sha256.substr(0,16)+".download"+(StoreSplit(item.bytes)?".parts":"");
+    }
     bool LoadQueue(std::vector<StoreQueueRow> &out){
-        const auto exists=[](const StoreItem &item){return Regular(DownloadPath(item));};
+        const auto exists=[](const StoreItem &item){return StoreSplit(item.bytes)?Directory(DownloadPath(item)):Regular(DownloadPath(item));};
         std::string body;
         for(const auto *name:{"queue.json","queue.json.old"}){
             if(Read(Path(name),StoreMaxCatalogBytes,body)&&DecodeStoreQueue<Json>(body,out,exists))return true;
@@ -160,40 +201,52 @@ namespace ul::menu::store {
             if(!Save(Path("source.txt"),url)){message="Catalog saved; source URL could not be saved";success=true;return;}
             success=true;message="Catalog refreshed";return;
         }
-        if(!item.bytes||item.bytes>MaxTransfer){message="Files over 4 GiB are not supported in this preview";return;}
+        if(!StorePartCount(item.bytes)){message="File exceeds the supported 64 GiB catalog limit";return;}
+        const bool split=StoreSplit(item.bytes);
         const auto dest=DownloadPath(item),part=dest+".part";
-        struct stat st{};
-        if(stat(dest.c_str(),&st)==0){
-            if(!S_ISREG(st.st_mode)||static_cast<u64>(st.st_size)!=item.bytes){message="Existing file has unexpected size; not overwritten";return;}
-            auto fp=fopen(dest.c_str(),"rb");if(!fp){message="Cannot read existing file";return;}
-            Sha256Context hash{};sha256ContextCreate(&hash);unsigned char buf[16384];u64 count=0;bool good=true;
-            while(!cancel.load()){
-                const size_t n=fread(buf,1,sizeof(buf),fp);
-                if(n>item.bytes-count){good=false;break;}
-                if(n){sha256ContextUpdate(&hash,buf,n);count+=n;received.store(count);}
-                if(n<sizeof(buf)){good=!ferror(fp);break;}
+        if(Exists(dest)){
+            if(split?!Directory(dest):!Regular(dest)){message="Unexpected destination type; not overwritten";return;}
+            Sha256Context hash{};sha256ContextCreate(&hash);unsigned char buf[16384];u64 count=0;
+            bool good=true;
+            for(u64 i=0;i<StorePartCount(item.bytes)&&good&&!cancel.load();++i){
+                const auto path=split?PartPath(dest,i):dest;
+                const auto length=StorePartLength(item.bytes,i);
+                struct stat st{};
+                if(stat(path.c_str(),&st)!=0||!S_ISREG(st.st_mode)||static_cast<u64>(st.st_size)!=length){good=false;break;}
+                auto fp=fopen(path.c_str(),"rb");if(!fp){good=false;break;}
+                u64 read=0;
+                while(!cancel.load()){
+                    const size_t n=fread(buf,1,sizeof(buf),fp);
+                    if(n>length-read){good=false;break;}
+                    if(n){sha256ContextUpdate(&hash,buf,n);read+=n;count+=n;received.store(count);}
+                    if(n<sizeof(buf)){good=!ferror(fp);break;}
+                }
+                if(fclose(fp)!=0||read!=length)good=false;
             }
-            if(fclose(fp)!=0)good=false;
             if(cancel.load()){message="Canceled";return;}
-            u8 digest[32]{};sha256ContextGetHash(&hash,digest);
-            const char *hex="0123456789abcdef";std::string actual;
-            for(auto b:digest){actual+=hex[b>>4];actual+=hex[b&15];}
-            success=good&&count==item.bytes&&actual==item.sha256;
-            message=success?"Existing file verified":"Existing file failed verification; not overwritten";
+            success=good&&count==item.bytes&&DigestHex(hash)==item.sha256;
+            message=success?"Existing download verified":"Existing download failed verification; not overwritten";
             return;
         }
         struct statvfs sv{};
         if(statvfs("sdmc:/",&sv)!=0||!sv.f_frsize||static_cast<u64>(sv.f_bavail)*sv.f_frsize<item.bytes+Reserve){message="Not enough verified SD free space";return;}
-        if(stat(part.c_str(),&st)==0&&remove(part.c_str())!=0){message="Cannot clear old partial file";return;}
-        auto fp=fopen(part.c_str(),"wb");if(!fp){message="Cannot create download";return;}
-        Transfer t{*this};t.file=fp;t.limit=item.bytes;sha256ContextCreate(&t.hash);
-        const bool ok=Request(url,t,message),closed=fclose(fp)==0;
-        if(!ok||!closed||t.count!=item.bytes||cancel.load()){remove(part.c_str());if(ok)message=cancel.load()?"Canceled":"Incomplete download";return;}
-        u8 digest[32]{};sha256ContextGetHash(&t.hash,digest);
-        const char *hex="0123456789abcdef";std::string actual;
-        for(auto b:digest){actual+=hex[b>>4];actual+=hex[b&15];}
-        if(actual!=item.sha256){remove(part.c_str());message="SHA-256 mismatch; download discarded";return;}
-        if(stat(dest.c_str(),&st)==0||rename(part.c_str(),dest.c_str())!=0){remove(part.c_str());message="Cannot finalize download";return;}
-        success=true;message="Verified and saved";
+        // Never overwrite an existing staging directory. An unexpected restart
+        // leaves it available for inspection rather than deleting unknown data.
+        if(Exists(part)){message="Interrupted staging exists; inspect the .part path in Store downloads";return;}
+        if(split&&mkdir(part.c_str(),0777)!=0){message="Cannot create multipart staging folder";return;}
+        Transfer t{*this};t.disk=true;t.split=split;t.stage=part;t.limit=item.bytes;sha256ContextCreate(&t.hash);
+        const bool ok=Request(url,t,message),closed=t.Close();
+        if(!ok||!closed||t.count!=item.bytes||cancel.load()){
+            t.Cleanup();if(ok)message=cancel.load()?"Canceled":"Incomplete download";return;
+        }
+        if(DigestHex(t.hash)!=item.sha256){t.Cleanup();message="SHA-256 mismatch; download discarded";return;}
+        if(split){
+            const auto manifest=Json{{"version",1},{"bytes",item.bytes},{"sha256",item.sha256},{"part_bytes",StorePartBytes},{"parts",StorePartCount(item.bytes)}}.dump();
+            if(!Save(part+"/manifest.json",manifest)){t.Cleanup();message="Cannot write multipart manifest";return;}
+        }
+        if(Exists(dest)||rename(part.c_str(),dest.c_str())!=0){
+            t.Cleanup();message="Cannot finalize download";return;
+        }
+        success=true;message=split?"Verified and saved as ordered 1 GiB parts":"Verified and saved";
     }
 }
