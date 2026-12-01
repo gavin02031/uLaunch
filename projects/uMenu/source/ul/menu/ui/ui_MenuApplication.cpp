@@ -287,26 +287,35 @@ namespace ul::menu::ui {
     }
 
     void MenuApplication::HandleFinishedSleep(){
-        // No fade-out from the previous HOME frame on wake.
+        bool enabled=false;
+        UL_ASSERT_TRUE(g_GlobalSettings.config.GetEntry(cfg::ConfigEntryId::LockscreenEnabled,enabled));
+        // Restore the lock layout first, retaining the pre-rendered layout when possible.
+        if(enabled){
+            this->ResetFade();
+            if(this->loaded_menu!=MenuType::Lockscreen)
+                this->LoadMenu(MenuType::Lockscreen,false);
+            if(this->lockscreen_menu_lyt)this->lockscreen_menu_lyt->RearmAfterWake();
+        }
+        // Release local audio handles before closing the mixer.
+        if(this->main_menu_lyt)this->main_menu_lyt->StopGlassAudio();
+        this->StopPlayBgm();
         this->DisposeAllSfx();
         ul::menu::ui::DisposeAllBgm();
         pu::audio::Finalize();
         UL_ASSERT_TRUE(pu::audio::Initialize(MIX_INIT_MP3));
         this->LoadBgmSfxForCreatedMenus();
-        bool enabled=false;
-        UL_ASSERT_TRUE(g_GlobalSettings.config.GetEntry(cfg::ConfigEntryId::LockscreenEnabled,enabled));
-        if(enabled){
-            this->ResetFade();
-            this->LoadMenu(MenuType::Lockscreen,false);
-        }else this->StartPlayBgm();
+        this->StartPlayBgm();
     }
 
     void MenuApplication::PrepareSleepScreen(){
         bool enabled=false;
         UL_ASSERT_TRUE(g_GlobalSettings.config.GetEntry(cfg::ConfigEntryId::LockscreenEnabled,enabled));
-        if(enabled&&this->loaded_menu!=MenuType::Lockscreen){
-            this->ResetFade();
-            this->LoadMenu(MenuType::Lockscreen,false);
+        if(enabled){
+            if(this->loaded_menu!=MenuType::Lockscreen){
+                this->ResetFade();
+                this->LoadMenu(MenuType::Lockscreen,false);
+            }
+            if(this->lockscreen_menu_lyt)this->lockscreen_menu_lyt->GuardUntilSleep();
         }
     }
 

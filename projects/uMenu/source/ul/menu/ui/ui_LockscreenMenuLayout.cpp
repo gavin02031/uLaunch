@@ -97,9 +97,25 @@ namespace ul::menu::ui {
         hide_previews=ul::glassnx::HideLockscreenPreviews();clock_12h=ReadClockFormat();
         RefreshStatus();RefreshNotifications();
     }
+    bool LockscreenMenuLayout::SleepGuardActive() const {
+        return std::chrono::steady_clock::now()<sleep_guard_until;
+    }
+    void LockscreenMenuLayout::GuardUntilSleep(){
+        // Bounded fallback: an interrupted sleep request must not trap the user.
+        sleep_guard_until=std::chrono::steady_clock::now()+std::chrono::seconds(3);
+        unlock_armed=false;touch_latched=true;
+    }
+    void LockscreenMenuLayout::RearmAfterWake(){
+        sleep_guard_until={};
+        entered=std::chrono::steady_clock::now();
+        next_status=entered;
+        unlock_armed=false;touch_latched=true;
+        RefreshStatus();RefreshNotifications();
+    }
     void LockscreenMenuLayout::OnMenuInput(const u64 down,const u64,const u64 held,const pu::ui::TouchPoint touch){
         const auto now=std::chrono::steady_clock::now();
         if(now>=next_status){next_status=now+std::chrono::seconds(1);RefreshStatus();RefreshNotifications();}
+        if(SleepGuardActive()){unlock_armed=false;touch_latched=!touch.IsEmpty();return;}
         if(!unlock_armed){
             if(!(held&HidNpadButton_A)&&touch.IsEmpty()&&now-entered>=std::chrono::milliseconds(300))unlock_armed=true;
             touch_latched=!touch.IsEmpty();return;
@@ -109,7 +125,7 @@ namespace ul::menu::ui {
         if((down&HidNpadButton_A)||tap)UnlockScreen();
     }
     bool LockscreenMenuLayout::OnHomeButtonPress(){
-        if(unlock_armed)UnlockScreen();
+        if(unlock_armed&&!SleepGuardActive())UnlockScreen();
         return true;
     }
     void LockscreenMenuLayout::LoadSfx(){}
