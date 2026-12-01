@@ -52,7 +52,15 @@ namespace ul::menu::ui {
         std::string StorageText() const;
         s64 internal_total=-1,internal_free=-1;
         void ReadInternalStorage();
+        struct StorageSoftware {u64 id;std::string name;unsigned location;};
+        std::vector<StorageSoftware> storage_titles;
+        bool storage_sd=false,storage_partial=false;
+        int storage_focus=0;
         void OpenStorageSoftware(bool sd);
+        void RefreshStorageSoftware();
+        void ArchiveStorageSoftware();
+        void RenderStorageSoftware(Renderer &r);
+        void StorageInput(u64 down);
         std::string StorageSummary(s64 total,s64 free) const;
         int blur = 65;
         bool motion = true;
