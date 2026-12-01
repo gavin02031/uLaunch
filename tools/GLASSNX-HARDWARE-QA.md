@@ -81,3 +81,6 @@ Test music with two short audio files: natural end advances, final end restores 
 
 ## v0.41 online updater
 Check current release, development preview, offline and wrong clock/CA, GitHub HTTP failure, B cancel, interrupted network, SD full, wrong byte count/hash, existing staged ZIP, and pending recovery. Verify no live writes until explicit install confirmation. Download next published version, inspect staged ZIP, install from Manager with all games closed, reboot, verify matched versions and restore from recovery backup if needed. Check HOME shortcut and refusal when game suspended. Keep original SD backup. No claim of hardware update success until tested.
+
+## v0.42
+Start local audio then B out of Music; navigate HOME, Library, game page, Files, Settings, Control Center, and back to Music. Check next/repeat, pause, end-of-queue and stop restore menu BGM, touch and controller navigation on the mini-player, native applet/game/sleep/legacy transitions release audio. Confirm no playback in Safe Mode/suspended state. Open/dismiss single alerts with touch and X, verify persistence after reboot, quiet and clear-all, battery/achievement categories. Verify complete OTA release via v0.41 updater and no data loss. Test performance at stock clocks.

@@ -45,7 +45,7 @@ namespace ul::man {
             auto curl=curl_easy_init();
             if(!curl){socketExit();message="Could not initialize HTTPS.";return false;}
             curl_easy_setopt(curl,CURLOPT_URL,url.c_str());
-            curl_easy_setopt(curl,CURLOPT_USERAGENT,"GlassNX-Update/0.41");
+            curl_easy_setopt(curl,CURLOPT_USERAGENT,"GlassNX-Update/0.42");
             curl_easy_setopt(curl,CURLOPT_CAINFO,CA);
             curl_easy_setopt(curl,CURLOPT_SSL_VERIFYPEER,1L);
             curl_easy_setopt(curl,CURLOPT_SSL_VERIFYHOST,2L);

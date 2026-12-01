@@ -76,6 +76,9 @@ namespace ul::menu::ui {
         int music_focus=0,music_current=-1,music_volume=65,music_previous_volume=MIX_MAX_VOLUME;
         bool music_owned=false,music_repeat=false;
         void UpdateMusic();
+        void ToggleMiniMusic();
+        void NextMiniMusic();
+        void OpenAlert(int offset);
         void CycleMusicRepeat();
         Mix_Music *music_handle=nullptr;
         std::string music_error;

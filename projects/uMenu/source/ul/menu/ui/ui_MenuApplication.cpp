@@ -402,6 +402,17 @@ namespace ul::menu::ui {
         }
     }
 
+    void MenuApplication::DismissNotification(const std::string &message){
+        // The dialog may have processed new events; match the displayed text
+        // instead of an index that may have shifted.
+        for(size_t i=this->glassnx_notifications.size();i>0;--i){
+            if(this->glassnx_notifications[i-1]==message){
+                this->glassnx_notifications.erase(this->glassnx_notifications.begin()+i-1);
+                WriteHistory(this->glassnx_notifications);break;
+            }
+        }
+    }
+
     void MenuApplication::ClearNotificationHistory() {
         this->EndOverlay();
         this->glassnx_notifications.clear();
