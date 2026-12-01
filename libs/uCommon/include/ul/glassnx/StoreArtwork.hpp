@@ -29,7 +29,7 @@ namespace ul::glassnx {
                 ++end;++count;
                 while(end<s.size()&&(static_cast<unsigned char>(s[end])&0xc0)==0x80)++end;
             }
-            if(end<s.size()&&last_space!=std::string::npos&&last_space>start)end=last_space;
+            if(end<s.size()&&s[end]!=' '&&last_space!=std::string::npos&&last_space>start)end=last_space;
             lines.push_back(s.substr(start,end-start));start=end;
             while(start<s.size()&&s[start]==' ')++start;
         }

@@ -2177,8 +2177,8 @@ namespace ul::menu::ui {
         store_job->Join();store_status=store_job->message;
         const bool advance=store_auto&&store_job->IsDownload()&&store_job->success;
         if(store_job->IsArtwork()){
-            store_cover_error=store_job->message;
-            if(store_detail&&store_job->success){
+            if(store_detail&&!store_job->cancel.load())store_cover_error=store_job->message;
+            if(store_detail&&store_job->success&&!store_job->cancel.load()){
                 const auto &data=store_job->artwork_data;
                 auto rw=SDL_RWFromConstMem(data.data(),static_cast<int>(data.size()));
                 auto img=rw?IMG_Load_RW(rw,1):nullptr;
