@@ -343,6 +343,7 @@ namespace ul::menu::ui {
     void SleepSystem();
 
     void ShowAboutDialog();
+    void ShowUpdateCenter();
 
     inline void UpdateBackgroundBeforeLibraryAppletLaunch() {
         // This makes our current screen to be shown blurred in the background (as with regular qlaunch/applets)

@@ -78,3 +78,6 @@ Check all lock-screen labels at cold launch/manual lock, physical power sleep/wa
 
 ## v0.40
 Test music with two short audio files: natural end advances, final end restores BGM, repeat wraps, pause does not advance, unsupported next track stops without repeated decode, stop/refresh/back and sleep clean up. Toggle sound cues repeatedly; verify no overlap or stale chunks after wake. Browse fullscreen screenshots across page boundaries, skip movies, hide/show controls, back and failed decode preserve selection. Verify v0.39 wake regression and full package.
+
+## v0.41 online updater
+Check current release, development preview, offline and wrong clock/CA, GitHub HTTP failure, B cancel, interrupted network, SD full, wrong byte count/hash, existing staged ZIP, and pending recovery. Verify no live writes until explicit install confirmation. Download next published version, inspect staged ZIP, install from Manager with all games closed, reboot, verify matched versions and restore from recovery backup if needed. Check HOME shortcut and refusal when game suspended. Keep original SD backup. No claim of hardware update success until tested.

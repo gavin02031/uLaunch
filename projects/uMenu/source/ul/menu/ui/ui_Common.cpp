@@ -297,8 +297,17 @@ namespace ul::menu::ui {
         system::PushSimpleSystemAppletMessage(system::GeneralChannelMessage::Unk_Sleep);
     }
 
+    void ShowUpdateCenter(){
+        if(g_GlobalSettings.IsSuspended()){g_MenuApplication->ShowNotification("Close the suspended game before updating");return;}
+        if(!fs::ExistsFile(ul::ManagerPath)){g_MenuApplication->ShowNotification("GlassNX Manager is missing; reinstall the full package");return;}
+        if(g_MenuApplication->DisplayDialog("Update Center","Open GlassNX Manager to check GitHub and install updates?",{"Open","Cancel"},true)!=0)return;
+        g_MenuApplication->FadeOutToNonLibraryApplet();
+        const auto rc=smi::LaunchHomebrewLibraryApplet(ul::ManagerPath,ul::ManagerPath);
+        if(R_FAILED(rc)){g_MenuApplication->FadeIn();g_MenuApplication->ShowNotification("Could not open Update Center");return;}
+        g_MenuApplication->Finalize();
+    }
     void ShowAboutDialog() {
-        g_MenuApplication->DisplayDialog("GlassNX v0.40", "Native Liquid Glass HOME replacement. Based on XorTroll's uLaunch.\nhttps://github.com/gavin02031/uLaunch/tree/glassnx", { GetLanguageString("ok") }, true);
+        g_MenuApplication->DisplayDialog("GlassNX v0.41", "Native Liquid Glass HOME replacement. Based on XorTroll's uLaunch.\nhttps://github.com/gavin02031/uLaunch/tree/glassnx", { GetLanguageString("ok") }, true);
     }
 
     void ShowSettingsMenu() {

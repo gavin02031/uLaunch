@@ -11,7 +11,7 @@ namespace ul::man::ui {
             static constexpr u32 InfoTextY = 174;
             static constexpr pu::ui::Color InfoTextColor = { 255, 255, 255, 255 };
 
-            static constexpr u32 UpdateDownloadBarY = 170;
+            static constexpr u32 UpdateDownloadBarY = 620;
             static constexpr u32 UpdateDownloadBarHorizontalMargin = 240;
             static constexpr u32 UpdateDownloadBarWidth = pu::ui::render::ScreenWidth - 2 * UpdateDownloadBarHorizontalMargin;
             static constexpr u32 UpdateDownloadBarHeight = 80;
@@ -34,6 +34,8 @@ namespace ul::man::ui {
             pu::ui::elm::MenuItem::Ref artwork_menu_item;
 
             void ResetInfoText();
+            void onlineUpdate_DefaultKey();
+            void RunUpdateAction(int choice);
 
             inline void ReloadMenu() {
                 this->options_menu->ClearItems();

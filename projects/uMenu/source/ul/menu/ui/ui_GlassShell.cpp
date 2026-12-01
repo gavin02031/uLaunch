@@ -2625,8 +2625,8 @@ namespace ul::menu::ui {
                             else {remove("sdmc:/glassnx/titles.tsv.tmp");g_MenuApplication->ShowNotification("Title export failed");}
                         });break;
                     case 7:
-                        row("GlassNX","Version 0.40",[](){ShowAboutDialog();});
-                        row("Backend","Based on XorTroll's uLaunch",noop);
+                        row("GlassNX","Version 0.41",[](){ShowAboutDialog();});
+                        row("Update Center","Check GitHub releases",[](){ShowUpdateCenter();});
                         row("Safe rendering",safe_mode?"Enabled":"Disabled",[this](){ToggleSafeMode();});
                         row("Enhanced GPU glass",enhanced_glass?(quality_render?"Enabled (experimental)":"Inactive in Performance"):"Disabled",[this](){ToggleEnhancedGlass();});
                         row("Performance overlay",diagnostics?"Enabled":"Disabled",[this](){diagnostics=!diagnostics;frame_tick={};display_fps=display_max=0;});

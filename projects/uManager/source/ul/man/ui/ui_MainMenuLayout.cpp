@@ -7,6 +7,8 @@
 #include <ul/util/util_Json.hpp>
 #include <ul/man/man_Manager.hpp>
 #include <ul/man/man_Network.hpp>
+#include <ul/man/man_OnlineUpdate.hpp>
+#include <chrono>
 #include <ul/man/man_Artwork.hpp>
 #include <ul/cfg/cfg_Config.hpp>
 #include <ul/os/os_Applications.hpp>
@@ -136,7 +138,7 @@ namespace ul::man::ui {
         this->reset_cache_menu_item->AddOnKey(std::bind(&MainMenuLayout::resetCache_DefaultKey, this));
         this->options_menu->AddItem(this->reset_cache_menu_item);
         
-        this->update_menu_item = pu::ui::elm::MenuItem::New("Update / Recovery / Safe Mode");
+        this->update_menu_item = pu::ui::elm::MenuItem::New("Update Center / Recovery");
         this->update_menu_item->SetColor(MenuItemColor);
         this->update_menu_item->AddOnKey(std::bind(&MainMenuLayout::update_DefaultKey,this));
         this->options_menu->AddItem(this->update_menu_item);
@@ -249,10 +251,45 @@ namespace ul::man::ui {
         g_MainApplication->CreateShowDialog("SteamGridDB",ok?"Saved. Restart GlassNX to refresh featured artwork.":err,{"OK"},true);
     }
 
+    void MainMenuLayout::onlineUpdate_DefaultKey(){
+        if(GlassUpdatePending()){g_MainApplication->CreateShowDialog("Update Center","Restore the interrupted update before checking online.",{"OK"},true);return;}
+        if(!IsBasePresent()){g_MainApplication->CreateShowDialog("Update Center","Install a complete GlassNX package first.",{"OK"},true);return;}
+        this->options_menu->SetVisible(false);
+        this->info_text->SetText("Checking GitHub releases...");
+        g_MainApplication->CallForRenderWithRenderOver([](auto &){return true;});
+        OnlineRelease release;bool newer=false;std::string message;
+        const bool found=FindGlassRelease(release,newer,message);
+        this->ResetInfoText();this->options_menu->SetVisible(true);
+        if(!found||!newer){
+            g_MainApplication->CreateShowDialog("Update Center",found?"No newer package. Latest available: "+release.tag:message,{"OK"},true);return;
+        }
+        if(g_MainApplication->CreateShowDialog("Update available",release.tag+(release.preview?" (development preview)":"")+"\nDownload: "+std::to_string((release.bytes+1048575)/1048576)+" MiB (rounded up). Keep the console charged and close all games.\nThe ZIP is verified before installation.",{"Download","Cancel"},true)!=0)return;
+        this->options_menu->SetVisible(false);
+        this->info_text->SetText("Downloading update  /  B Cancel");
+        this->update_download_bar->SetProgress(0);this->update_download_bar->SetVisible(true);
+        auto last=std::chrono::steady_clock::time_point{};
+        const bool downloaded=DownloadGlassRelease(release,[&](u64 done,u64 total){
+            const auto now=std::chrono::steady_clock::now();
+            if(now-last>=std::chrono::milliseconds(150)){
+                last=now;
+                this->update_download_bar->SetProgress(total?std::min(1.0,double(done)/double(total)):0.0);
+                g_MainApplication->CallForRenderWithRenderOver([](auto &){return true;});
+                if(g_MainApplication->GetButtonsDown()&HidNpadButton_B)return false;
+            }
+            return true;
+        },message);
+        this->update_download_bar->SetVisible(false);this->options_menu->SetVisible(true);this->ResetInfoText();
+        if(!downloaded){g_MainApplication->CreateShowDialog("Update Center",message,{"OK"},true);return;}
+        if(g_MainApplication->CreateShowDialog("Verified download",release.tag+" is staged on your SD card. Install now or keep the ZIP for later?",{"Install now","Later"},true)==0)RunUpdateAction(0);
+    }
     void MainMenuLayout::update_DefaultKey() {
         const auto choice=g_MainApplication->CreateShowDialog("GlassNX Update & Recovery",
-            "Install a complete release from /glassnx/update.zip. Close all games before updating. Do not power off during installation.",
-            {"Install ZIP","Restore previous","Toggle safe mode","Cancel"},true);
+            "Check GitHub for verified GlassNX packages, install a local ZIP, or restore a backup.",
+            {"Check GitHub","Install ZIP","Restore previous","Toggle safe mode","Cancel"},true);
+        if(choice==0){onlineUpdate_DefaultKey();return;}
+        if(choice>=1&&choice<=3)RunUpdateAction(choice-1);
+    }
+    void MainMenuLayout::RunUpdateAction(int choice){
         if(choice==2){
             const char *path="sdmc:/glassnx/safe-mode";
             bool ok=false;
@@ -267,7 +304,7 @@ namespace ul::man::ui {
         if(confirm!=0)return;
         this->options_menu->SetVisible(false);
         this->info_text->SetText(choice==0?"Validating and installing update...":"Restoring previous files...");
-        g_MainApplication->CallForRender();
+        g_MainApplication->CallForRenderWithRenderOver([](auto &){return true;});
         std::string message;
         const bool ok=choice==0?InstallGlassUpdate(message):RestoreGlassUpdate(message);
         this->ResetInfoText();this->options_menu->SetVisible(true);
