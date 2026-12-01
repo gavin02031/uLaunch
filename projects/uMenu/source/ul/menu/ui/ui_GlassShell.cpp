@@ -2,6 +2,8 @@
 #include <ul/menu/ui/ui_ArtworkClient.hpp>
 #include <ul/glassnx/Artwork.hpp>
 #include <ul/glassnx/Brand.hpp>
+#include <ul/menu/smi/smi_Commands.hpp>
+#include <sys/stat.h>
 #include <switch/services/ns.h>
 #include <ul/glassnx/Surface.hpp>
 #include <ul/glassnx/ShapeRaster.hpp>
@@ -143,7 +145,7 @@ namespace ul::menu::ui {
         if(system_sounds)PlayPrismSound(1);else ReleasePrismSound();
     }
     void GlassShell::ScanMusic(){
-        music_tracks.clear();music_focus=0;music_error.clear();
+        music_tracks.clear();music_queue.Clear();music_focus=0;music_error.clear();
         const auto scan=ul::glassnx::ScanDirectory("sdmc:/glassnx/music");
         if(scan.error){music_error="Create /glassnx/music and copy your audio files there.";return;}
         for(const auto &e:scan.entries)if(e.regular){
@@ -159,6 +161,53 @@ namespace ul::menu::ui {
         if(Conservative()){g_MenuApplication->ShowNotification("Close the game and disable Safe Mode to use Music");return;}
         CloseHub();hub_mode=13;hits.clear();touched=true;
         if(!music_owned)ScanMusic();else music_focus=music_current;
+        RefreshSpotify();
+    }
+    namespace {
+        constexpr const char *SwitifyPath="sdmc:/switch/Switify/Switify.nro";
+        bool ExternalMusicPresent(){
+            struct stat info{};
+            return stat(SwitifyPath,&info)==0&&S_ISREG(info.st_mode)&&info.st_size>0;
+        }
+    }
+    void GlassShell::RefreshSpotify(){spotify_installed=ExternalMusicPresent();}
+    void GlassShell::OpenSpotify(){
+        if(Conservative()){
+            g_MenuApplication->ShowNotification("Close the game and disable Safe Mode first");return;
+        }
+        RefreshSpotify();
+        if(!spotify_installed){
+            g_MenuApplication->DisplayDialog("Spotify companion",
+                "Install Switify separately from its official project release. Expected file: /switch/Switify/Switify.nro. A Premium account is required. GlassNX does not include or authenticate this player.",
+                {"OK"},true);
+            return;
+        }
+        if(g_GlobalSettings.cache_hb_takeover_app_id==os::InvalidApplicationId){
+            g_MenuApplication->DisplayDialog("Full memory required",
+                "Configure a homebrew takeover application in GlassNX first. Switify requires full application memory.",
+                {"OK"},true);return;
+        }
+        if(g_MenuApplication->DisplayDialog("Open Switify?",
+            "Launch the independently installed unofficial Spotify player. Local music will stop.",
+            {"Cancel","Open"},true)!=1)return;
+        if(!ExternalMusicPresent()||Conservative())return;
+        StopMusic(false);ReleasePrismSound();
+        g_MenuApplication->FadeOutToNonLibraryApplet();
+        const auto rc=smi::LaunchHomebrewApplication(SwitifyPath,SwitifyPath);
+        if(R_SUCCEEDED(rc)){g_MenuApplication->Finalize();return;}
+        g_MenuApplication->FadeIn();g_MenuApplication->ResetFade();
+        g_MenuApplication->StartPlayBgm();
+        g_MenuApplication->ShowNotification("Spotify companion could not launch");
+    }
+    void GlassShell::SetMusicVolume(int value){
+        music_volume=std::clamp(value,0,100);
+        if(music_owned)Mix_VolumeMusic(music_volume*MIX_MAX_VOLUME/100);
+        SavePreferences();
+    }
+    void GlassShell::ToggleMusicShuffle(){
+        music_shuffle=!music_shuffle;music_queue.Clear();
+        if(music_shuffle&&music_owned)music_queue.Reset(music_tracks.size(),music_current,music_rng);
+        SavePreferences();
     }
     void GlassShell::StopMusic(bool restore){
         if(!music_owned&&!music_handle)return;
@@ -167,7 +216,7 @@ namespace ul::menu::ui {
             Mix_HaltMusic();Mix_VolumeMusic(music_previous_volume);
         }
         if(music_handle){Mix_FreeMusic(music_handle);music_handle=nullptr;}
-        const bool was_owned=music_owned;music_owned=false;music_current=-1;
+        const bool was_owned=music_owned;music_owned=false;music_current=-1;music_queue.Clear();
         if(restore&&was_owned&&!Conservative())g_MenuApplication->StartPlayBgm();
     }
     void GlassShell::PlayMusicTrack(int index){
@@ -183,6 +232,8 @@ namespace ul::menu::ui {
         if(!music_owned){music_previous_volume=Mix_VolumeMusic(-1);music_owned=true;}
         Mix_HaltMusic();if(music_handle)Mix_FreeMusic(music_handle);
         music_handle=next;music_current=index;music_focus=index;
+        if(music_shuffle&&!music_queue.Matches(music_tracks.size(),index))
+            music_queue.Reset(music_tracks.size(),index,music_rng);
         Mix_VolumeMusic(music_volume*MIX_MAX_VOLUME/100);
         if(Mix_PlayMusic(music_handle,0)!=0){StopMusic(true);music_error="Unable to play this audio file";return;}
         music_error.clear();
@@ -194,15 +245,32 @@ namespace ul::menu::ui {
     }
     void GlassShell::NextMiniMusic(){
         if(Conservative()||!music_owned||music_tracks.empty())return;
-        const int next=music_current+1;
-        if(next<static_cast<int>(music_tracks.size()))PlayMusicTrack(next);
-        else if(music_repeat)PlayMusicTrack(0);
-        else StopMusic(true);
+        int next=-1;
+        if(music_shuffle){
+            if(!music_queue.Matches(music_tracks.size(),music_current))
+                music_queue.Reset(music_tracks.size(),music_current,music_rng);
+            next=music_queue.Next();
+            if(next<0&&music_repeat)next=music_queue.Restart(music_rng);
+        }else{
+            next=music_current+1;
+            if(next>=static_cast<int>(music_tracks.size()))next=music_repeat?0:-1;
+        }
+        if(next>=0){
+            PlayMusicTrack(next);
+            if(music_current!=next||!Mix_PlayingMusic()){
+                StopMusic(true);music_error="Unable to play next track";
+            }
+        }else StopMusic(true);
     }
     void GlassShell::PreviousMiniMusic(){
         if(Conservative()||music_tracks.empty())return;
         const int current=music_owned?music_current:music_focus;
-        const int previous=current>0?current-1:static_cast<int>(music_tracks.size())-1;
+        int previous=current>0?current-1:static_cast<int>(music_tracks.size())-1;
+        if(music_shuffle&&music_owned){
+            if(!music_queue.Matches(music_tracks.size(),current))
+                music_queue.Reset(music_tracks.size(),current,music_rng);
+            previous=music_queue.Previous();if(previous<0)previous=current;
+        }
         if(music_owned&&previous==music_current){
             Mix_RewindMusic();if(Mix_PausedMusic())Mix_ResumeMusic();
         }else PlayMusicTrack(previous);
@@ -214,14 +282,7 @@ namespace ul::menu::ui {
             if(!Mix_PlayingMusic())StopMusic(true);
             return;
         }
-        const int next=music_current+1;
-        if(next>=0&&next<static_cast<int>(music_tracks.size())){
-            PlayMusicTrack(next);
-            if(music_current!=next||!Mix_PlayingMusic())StopMusic(true);
-        }else if(music_repeat&&!music_tracks.empty()){
-            PlayMusicTrack(0);
-            if(!Mix_PlayingMusic())StopMusic(true);
-        }else StopMusic(true);
+        NextMiniMusic();
     }
     void GlassShell::CycleMusicRepeat(){
         if(music_repeat_one){music_repeat_one=false;music_repeat=false;}
@@ -230,14 +291,14 @@ namespace ul::menu::ui {
         SavePreferences();
     }
     void GlassShell::MusicInput(u64 down){
+        if(down&HidNpadButton_ZR){OpenSpotify();return;}
+        if(down&HidNpadButton_ZL){ToggleMusicShuffle();return;}
         if(down&HidNpadButton_Plus){CycleMusicRepeat();return;}
         if(down&HidNpadButton_X){StopMusic(true);return;}
-        if(down&HidNpadButton_Y){StopMusic(true);ScanMusic();return;}
+        if(down&HidNpadButton_Y){StopMusic(true);ScanMusic();RefreshSpotify();return;}
         if(down&HidNpadButton_A){PlayMusicTrack(music_focus);return;}
         if(down&(HidNpadButton_Left|HidNpadButton_Right|HidNpadButton_StickLLeft|HidNpadButton_StickLRight)){
-            music_volume=std::clamp(music_volume+((down&(HidNpadButton_Right|HidNpadButton_StickLRight))?5:-5),0,100);
-            if(music_owned)Mix_VolumeMusic(music_volume*MIX_MAX_VOLUME/100);
-            SavePreferences();
+            SetMusicVolume(music_volume+((down&(HidNpadButton_Right|HidNpadButton_StickLRight))?5:-5));
             return;
         }
         if(music_tracks.empty())return;
@@ -251,9 +312,11 @@ namespace ul::menu::ui {
     }
     void GlassShell::RenderMusic(Renderer &r){
         r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
-        Label(r,"GlassNX Music",100,80,64,1350);
-        Label(r,"Local audio library  /  "+std::to_string(music_tracks.size())+" tracks  /  Plays across HOME",100,175,30,1300);
+        Label(r,"GlassNX Music",100,80,64,950);
+        Label(r,"Local library  /  "+std::to_string(music_tracks.size())+" tracks",100,175,30,950);
+        Button(r,1050,90,430,80,spotify_installed?"ZR  Open Spotify":"ZR  Spotify setup",false,[this](){OpenSpotify();});
         Button(r,1510,90,300,80,"B  Back",false,[this](){CloseHub();});
+        Label(r,spotify_installed?"Switify detected":"Optional external player",1265,185,27,500,true);
         const int start=(music_focus/6)*6;
         for(int i=0;i<6&&start+i<static_cast<int>(music_tracks.size());++i){
             const int idx=start+i,y=250+i*110;
@@ -264,22 +327,27 @@ namespace ul::menu::ui {
             hits.push_back({100,y,1050,97,[this,idx](){music_focus=idx;PlayMusicTrack(idx);}});
         }
         FillShape(r,{29,42,61,255},1190,250,630,650,32);
-        Glyph(r,"volume",1410,315,140);
-        Button(r,1230,475,550,62,music_repeat_one?"Repeat: Track":music_repeat?"Repeat: Library":"Repeat: Off",false,[this](){CycleMusicRepeat();});
+        Surface(r,1375,285,260,170,34,{75,104,151,210});
+        Glyph(r,"volume",1445,309,120);
+        Button(r,1230,475,265,62,music_repeat_one?"Repeat: One":music_repeat?"Repeat: All":"Repeat: Off",false,[this](){CycleMusicRepeat();});
+        Button(r,1515,475,265,62,music_shuffle?"Shuffle: On":"Shuffle: Off",false,[this](){ToggleMusicShuffle();});
         Label(r,"Now playing",1230,550,37,550);
         const bool playing=music_owned&&Mix_PlayingMusic();
         Label(r,playing&&music_current>=0&&music_current<static_cast<int>(music_tracks.size())?music_tracks[music_current]:"No track playing",1230,600,37,550);
         Label(r,playing?(Mix_PausedMusic()?"Paused":"Playing"):"Stopped",1230,660,30,550);
-        Label(r,"Player volume  "+std::to_string(music_volume)+"%",1230,715,30,550);
+        Label(r,"Volume  "+std::to_string(music_volume)+"%",1505,715,30,370,true);
         FillShape(r,{65,78,99,255},1230,762,550,9,4);
         if(music_volume)FillShape(r,{110,207,162,255},1230,762,550*music_volume/100,9,4);
+        // Touch volume is adjusted in steps to avoid SD writes for every drag frame.
+        Button(r,1230,705,80,45,"-",false,[this](){SetMusicVolume(music_volume-5);});
+        Button(r,1700,705,80,45,"+",false,[this](){SetMusicVolume(music_volume+5);});
         Button(r,1230,800,125,75,"Prev",false,[this](){PreviousMiniMusic();});
         Button(r,1365,800,145,75,playing&&!Mix_PausedMusic()?"Pause":"Play",false,[this](){PlayMusicTrack(music_owned&&music_current>=0?music_current:music_focus);});
         Button(r,1520,800,125,75,"Next",false,[this](){if(music_owned)NextMiniMusic();else if(music_focus+1<static_cast<int>(music_tracks.size()))PlayMusicTrack(music_focus+1);});
         Button(r,1655,800,125,75,"Stop",false,[this](){StopMusic(true);});
         if(!music_error.empty())Label(r,music_error,100,925,30,1710);
         Hint(r,100,1010,260,"A","Play / pause");Hint(r,380,1010,240,"LR","Tracks");Hint(r,640,1010,260,"X","Stop");Hint(r,920,1010,260,"Y","Refresh");
-        Label(r,"+ Repeat  /  Left-right volume",1240,1016,27,580);
+        Label(r,"ZL Shuffle  /  + Repeat  /  Left-right volume",1190,1016,27,650);
     }
     bool GlassShell::Conservative() const {return safe_mode||g_GlobalSettings.IsSuspended();}
     void GlassShell::ClearMaterials(){materials.clear();material_bytes=0;surface_cache.clear();surface_bytes=0;}
@@ -1630,9 +1698,10 @@ namespace ul::menu::ui {
             int clock=0;if(fscanf(fp," Clock %d",&clock)==1)clock_12h=clock==1;
             int sound=0;if(fscanf(fp," Sounds %d",&sound)==1)system_sounds=sound==1;
             unsigned n=0;if(fscanf(fp," LaunchPrefs %u",&n)==1&&n<=512)for(unsigned i=0;i<n;++i){unsigned long long id=0;unsigned flags=0;if(fscanf(fp,"%llx %u",&id,&flags)!=2)break;if(id&&flags>0&&flags<=3)launch_prefs[static_cast<u64>(id)]=flags;}
-            int volume=65,repeat=0;
+            int volume=65,repeat=0,shuffle=0;
             if(fscanf(fp," Music %d %d",&volume,&repeat)==2){
                 music_volume=std::clamp(volume,0,100);music_repeat=repeat==1;music_repeat_one=repeat==2;
+                if(fscanf(fp," Shuffle %d",&shuffle)==1)music_shuffle=shuffle==1;
             }
         }
         fclose(fp);
@@ -1645,7 +1714,7 @@ namespace ul::menu::ui {
         for(auto id:favorites)if(fprintf(fp,"%016llx\n",static_cast<unsigned long long>(id))<0)ok=false;
         if(fprintf(fp,"Dock %d\nAccent %d\nClock %d\nSounds %d\nLaunchPrefs %u\n",dock_shortcut,accent_index,int(clock_12h),int(system_sounds),static_cast<unsigned>(launch_prefs.size()))<0)ok=false;
         for(const auto &v:launch_prefs)if(fprintf(fp,"%016llx %u\n",static_cast<unsigned long long>(v.first),v.second)<0)ok=false;
-        if(fprintf(fp,"Music %d %d\n",music_volume,music_repeat_one?2:music_repeat?1:0)<0)ok=false;
+        if(fprintf(fp,"Music %d %d\nShuffle %d\n",music_volume,music_repeat_one?2:music_repeat?1:0,int(music_shuffle))<0)ok=false;
         if(fclose(fp)!=0)ok=false;
         if(ok && rename(temp.c_str(),PrefsPath())==0)return;
         remove(temp.c_str());g_MenuApplication->ShowNotification("Could not save appearance settings");

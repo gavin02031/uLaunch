@@ -5,6 +5,7 @@
 #include <memory>
 #include <SDL2/SDL_mixer.h>
 #include <ul/glassnx/FileBrowser.hpp>
+#include <ul/glassnx/MusicQueue.hpp>
 #include <ul/glassnx/AchievementJournal.hpp>
 #include <ul/glassnx/SmoAchievements.hpp>
 #include <ul/menu/ui/ui_ArtworkClient.hpp>
@@ -79,7 +80,14 @@ namespace ul::menu::ui {
         void ToggleSystemSounds();
         std::vector<std::string> music_tracks;
         int music_focus=0,music_current=-1,music_volume=65,music_previous_volume=MIX_MAX_VOLUME;
-        bool music_owned=false,music_repeat=false,music_repeat_one=false;
+        bool music_owned=false,music_repeat=false,music_repeat_one=false,music_shuffle=false;
+        bool spotify_installed=false;
+        ul::glassnx::MusicQueue music_queue;
+        std::mt19937 music_rng{static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count())};
+        void ToggleMusicShuffle();
+        void OpenSpotify();
+        void RefreshSpotify();
+        void SetMusicVolume(int value);
         void UpdateMusic();
         void ToggleMiniMusic();
         void NextMiniMusic();

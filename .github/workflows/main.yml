@@ -100,6 +100,11 @@ jobs:
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/smo_achievements.cpp -o /tmp/glassnx-smo-test
         /tmp/glassnx-smo-test
 
+    - name: Validate music shuffle queue
+      run: |
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/music_queue.cpp -o /tmp/glassnx-music-test
+        /tmp/glassnx-music-test
+
     - name: Validate release notes
       run: python3 tools/glassnx_release_notes.py test
 
