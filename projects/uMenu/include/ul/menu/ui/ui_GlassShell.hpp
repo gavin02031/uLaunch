@@ -49,6 +49,10 @@ namespace ul::menu::ui {
         void RoundedArt(Renderer &r,const pu::sdl2::TextureHandle::Ref &t,int x,int y,int w,int h,int radius);
         void Segment(Renderer &r,int x,int y,int w,int h,const std::string &kind,const std::string &label,bool selected,std::function<void()> cb);
         std::string StorageText() const;
+        s64 internal_total=-1,internal_free=-1;
+        void ReadInternalStorage();
+        void OpenStorageSoftware(bool sd);
+        std::string StorageSummary(s64 total,s64 free) const;
         int blur = 65;
         bool motion = true;
         bool sort_name = false;

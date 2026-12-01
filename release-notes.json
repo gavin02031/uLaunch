@@ -156,8 +156,9 @@
       "Separate recovery NRO performs installation and rollback without overwriting the running Manager.",
       "Preserve previous file during replacement and skip already restored files.",
       "Show file-specific failure details and stage-based installation progress.",
-      "Refresh Manager panels and show all five system actions."
+      "Refresh Manager panels and show all five system actions.",
+      "Added Storage preview: internal and microSD usage bars, per-drive installed software lists, and confirmed archive via NS services."
     ],
-    "limitations": "Manual migration from older updater required. This is a safety repair preview; hardware recovery and reboot tests remain necessary. Do not install using the old in-app installer."
+    "limitations": "Manual migration from older updater required. This is a safety repair preview; hardware recovery and reboot tests remain necessary. Do not install using the old in-app installer. Storage archiving is experimental; no per-game sizes, move operation, permanent deletion or save deletion. Hardware tests required."
   }
 }

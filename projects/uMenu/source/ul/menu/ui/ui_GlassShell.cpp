@@ -1,6 +1,8 @@
 #include <ul/menu/ui/ui_GlassShell.hpp>
 #include <ul/menu/ui/ui_ArtworkClient.hpp>
 #include <ul/glassnx/Artwork.hpp>
+#include <ul/glassnx/Brand.hpp>
+#include <switch/services/ns.h>
 #include <ul/glassnx/Surface.hpp>
 #include <ul/glassnx/ShapeRaster.hpp>
 #include <ul/glassnx/LockscreenPrefs.hpp>
@@ -1966,7 +1968,118 @@ namespace ul::menu::ui {
         (void)r;
     }
 
-    void GlassShell::Section(int i) {setting_section=std::clamp(i,0,7);focus=0;hits.clear();transition=std::chrono::steady_clock::now();}
+    void GlassShell::Section(int i) {setting_section=std::clamp(i,0,7);focus=0;hits.clear();transition=std::chrono::steady_clock::now();if(setting_section==5){next_metrics={};ReadMetrics();ReadInternalStorage();}}
+
+    void GlassShell::ReadInternalStorage(){
+        s64 total=0,free=0;
+        if(R_SUCCEEDED(nsGetStorageSize(NcmStorageId_BuiltInUser,&total,&free))&&total>0&&free>=0&&free<=total){
+            internal_total=total;internal_free=free;
+        }else internal_total=internal_free=-1;
+    }
+    std::string GlassShell::StorageSummary(s64 total,s64 free) const{
+        if(total<=0||free<0||free>total)return "Capacity unavailable";
+        char text[96]={};
+        snprintf(text,sizeof(text),"%.1f GiB free of %.1f GiB",double(free)/1073741824.0,double(total)/1073741824.0);
+        return text;
+    }
+    namespace {
+        struct StorageSoftware {u64 id;std::string name;unsigned location;};
+        // Read documented metadata, not the opaque occupied-size ABI.
+        bool SoftwareLocation(u64 id,unsigned &location){
+            location=0;s32 count=0;
+            if(R_FAILED(nsCountApplicationContentMeta(id,&count))||count<0||count>4096)return false;
+            for(s32 offset=0;offset<count;){
+                NsApplicationContentMetaStatus metadata[32]{};
+                s32 received=0;
+                const s32 request=std::min<s32>(32,count-offset);
+                if(R_FAILED(nsListApplicationContentMetaStatus(id,offset,metadata,request,&received))||received<=0||received>request)return false;
+                for(s32 k=0;k<received;++k){
+                    const auto storage=metadata[k].storageID;
+                    if(storage==NcmStorageId_BuiltInUser)location|=1;
+                    else if(storage==NcmStorageId_SdCard)location|=2;
+                    else if(storage==NcmStorageId_GameCard)location|=4;
+                    else location|=8;
+                }
+                offset+=received;
+            }
+            return true;
+        }
+        std::string SoftwareName(u64 id){
+            auto data=std::make_unique<NsApplicationControlData>();
+            u64 actual=0;NacpLanguageEntry *lang=nullptr;
+            if(R_SUCCEEDED(nsGetApplicationControlData(NsApplicationControlSource_Storage,id,data.get(),sizeof(*data),&actual))&&actual>=sizeof(NacpStruct)&&
+                R_SUCCEEDED(nsGetApplicationDesiredLanguage(&data->nacp,&lang))&&lang&&lang->name[0]){
+                return std::string(lang->name,strnlen(lang->name,sizeof(lang->name)));
+            }
+            char text[32]={};snprintf(text,sizeof(text),"%016llX",static_cast<unsigned long long>(id));
+            return text;
+        }
+    }
+    void GlassShell::OpenStorageSoftware(bool sd){
+        if(g_GlobalSettings.IsSuspended()){
+            g_MenuApplication->ShowNotification("Close your suspended game before managing software");return;
+        }
+        const unsigned requested=sd?2u:1u;
+        const std::string heading=sd?"microSD software":"System memory software";
+        size_t page=0;
+        for(;;){
+            std::vector<StorageSoftware> titles;
+            bool partial=false;
+            for(s32 offset=0;offset<4096;){
+                NsApplicationRecord records[32]{};s32 count=0;
+                if(R_FAILED(nsListApplicationRecord(records,32,offset,&count))||count<0||count>32){partial=true;break;}
+                if(!count)break;
+                for(s32 i=0;i<count;++i){
+                    const u64 id=records[i].application_id;
+                    // Only registered user applications, never system title IDs.
+                    if(id<0x0100000000010000ULL||(id&0xFFFULL)!=0)continue;
+                    unsigned location=0;
+                    if(!SoftwareLocation(id,location)){partial=true;continue;}
+                    if(location&requested)titles.push_back({id,SoftwareName(id),location});
+                }
+                offset+=count;
+                if(offset>=4096)partial=true;
+            }
+            std::sort(titles.begin(),titles.end(),[](const auto &a,const auto &b){return a.name<b.name;});
+            if(titles.empty()){
+                g_MenuApplication->DisplayDialog(heading,partial?"Software list unavailable or incomplete. No changes made.":"No installed software found on this storage.",{"OK"},true);return;
+            }
+            constexpr size_t per=4;
+            const size_t pages=(titles.size()+per-1)/per;
+            page=std::min(page,pages-1);
+            const size_t first=page*per,last=std::min(first+per,titles.size());
+            std::vector<std::string> labels;
+            for(size_t i=first;i<last;++i)labels.push_back(titles[i].name+((titles[i].location&3)==3?" (both)":""));
+            const int listed=static_cast<int>(labels.size());
+            labels.push_back("Next page");labels.push_back("Back");
+            const int choice=g_MenuApplication->DisplayDialog(heading,
+                std::to_string(titles.size())+" titles"+(partial?" (partial list)":"")+"  |  Page "+std::to_string(page+1)+"/"+std::to_string(pages),labels,true);
+            if(choice<0||choice==listed+1)return;
+            if(choice==listed){page=(page+1)%pages;continue;}
+            if(choice>=listed)return;
+            const auto title=titles[first+static_cast<size_t>(choice)];
+            unsigned now=0;
+            if(g_GlobalSettings.IsSuspended()||!SoftwareLocation(title.id,now)||now!=title.location||!(now&requested)||(now&~3u)){
+                g_MenuApplication->DisplayDialog("Archive unavailable","Storage changed, a game is suspended, or this title includes game-card/unknown content. No changes made.",{"OK"},true);return;
+            }
+            const auto confirm=g_MenuApplication->DisplayDialog("Archive software?",
+                title.name+"\nRemove downloaded software, updates and add-on content from ALL installed locations. Save data is not selected for deletion. Redownload may be required.",
+                {"Cancel","Archive"},true);
+            if(confirm!=1)continue;
+            unsigned verified=0;
+            if(g_GlobalSettings.IsSuspended()||!SoftwareLocation(title.id,verified)||verified!=now){
+                g_MenuApplication->ShowNotification("Storage changed; archive canceled");return;
+            }
+            const auto rc=nsDeleteApplicationEntity(title.id);
+            if(R_FAILED(rc)){
+                char error[64]={};snprintf(error,sizeof(error),"Archive failed: 0x%08X",unsigned(rc));
+                g_MenuApplication->DisplayDialog("Storage",error,{"OK"},true);return;
+            }
+            next_metrics={};ReadMetrics();ReadInternalStorage();MarkListDirty();
+            g_MenuApplication->DisplayDialog("Software archived","Storage refreshed. Restart GlassNX if the library entry has not updated yet.",{"OK"},true);
+            return;
+        }
+    }
 
     std::string GlassShell::StorageText() const {
         if(free_bytes<0)return "Unavailable";
@@ -2704,10 +2817,10 @@ namespace ul::menu::ui {
                             else g_MenuApplication->ShowNotification("Could not save lock screen preference");
                         });break;
                     case 5:
-                        row("SD card",StorageText(),noop);
-                        row("Total capacity",total_bytes>0?std::to_string(total_bytes/1073741824LL)+" GiB":"Unavailable",noop);
-                        row("Refresh storage","Read card statistics",[this](){next_metrics={};ReadMetrics();});
-                        row("GlassNX Files","Browse SD card",[this](){OpenFiles();});break;
+                        row("System memory",StorageSummary(internal_total,internal_free),[this](){OpenStorageSoftware(false);});
+                        row("microSD card",StorageSummary(total_bytes,free_bytes),[this](){OpenStorageSoftware(true);});
+                        row("Refresh storage","Refresh both drives",[this](){next_metrics={};ReadMetrics();ReadInternalStorage();});
+                        row("GlassNX Files","Browse SD card (read only)",[this](){OpenFiles();});break;
                     case 6:
                         row("App Library","Browse installed homebrew",[this](){SetPage(Page::Apps);});
                         row("Manage entries","Folders and shortcuts",legacy);
@@ -2729,7 +2842,7 @@ namespace ul::menu::ui {
                             else {remove("sdmc:/glassnx/titles.tsv.tmp");g_MenuApplication->ShowNotification("Title export failed");}
                         });break;
                     case 7:
-                        row("GlassNX","Version 0.43",[](){ShowAboutDialog();});
+                        row("GlassNX",std::string("Version ")+ul::glassnx::Version,[](){ShowAboutDialog();});
                         row("Update Center","Check GitHub releases",[](){ShowUpdateCenter();});
                         row("Safe rendering",safe_mode?"Enabled":"Disabled",[this](){ToggleSafeMode();});
                         row("Enhanced GPU glass",enhanced_glass?(quality_render?"Enabled (experimental)":"Inactive in Performance"):"Disabled",[this](){ToggleEnhancedGlass();});
@@ -3216,6 +3329,15 @@ namespace ul::menu::ui {
                 } else Card(r,c.x,c.y,c.w,c.h,focus==static_cast<int>(i));
                 Label(r,c.label,c.x+25,c.y+12,37,c.w-50);
                 Label(r,c.detail,c.x+25,c.y+(settings?51:65),27,c.w-50);
+                if(settings && setting_section==5 && i<2){
+                    const s64 total=i==0?internal_total:total_bytes,free=i==0?internal_free:free_bytes;
+                    const int x=c.x+820,y=c.y+44,w=475;
+                    if(total>0&&free>=0&&free<=total){
+                        FillShape(r,{30,38,75,160},x,y,w,18,9);
+                        const int used=static_cast<int>(w*(1.0-double(free)/double(total)));
+                        if(used>0)FillShape(r,i==0?pu::ui::Color{148,183,243,255}:pu::ui::Color{148,220,197,255},x,y,used,18,std::max(1,std::min(9,used/2)));
+                    }
+                }
                 if(settings && setting_section==0 && i<2) {
                     if(focus==static_cast<int>(i))Hint(r,c.x+1010,c.y+5,290,"LRD","Adjust");
                     const int x=c.x+750,y=c.y+42,w=530;
