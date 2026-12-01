@@ -33,3 +33,6 @@ Native item screen with bounded description lines and optional user-requested HT
 A per-item identity marker permits recovery of a contiguous single-file or multipart prefix after pause, network failure or unexpected shutdown. The worker rehashes saved bytes, checks remaining space, validates an exact 206 Content-Range before appending, and verifies the complete digest before promotion. Unsupported range responses preserve the partial; old unmarked staging and unknown files are never overwritten. No background transfers; physical interruption tests remain required.
 
 The network speed graph samples only new network bytes, excluding rehashed local data.
+
+## Private source slots
+Sources supports four independently switchable catalogs. Slot 1 retains the original catalog.json and source.txt; slots 2–4 use slot-1 through slot-3 prefixes in /glassnx/store. Active selection persists in active-source. Enter an authorized HTTPS JSON catalog URL or copy a compatible local JSON file to its slot. No private URLs are bundled; no generic website scraping. Catalogs are viewed individually, while the download queue is shared.

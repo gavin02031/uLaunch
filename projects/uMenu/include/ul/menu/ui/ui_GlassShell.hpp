@@ -83,6 +83,10 @@ namespace ul::menu::ui {
         void PollStore();
         void SetStoreTab(int tab);
         void FilterStore();
+        int store_slot=0;
+        std::array<std::string,ul::glassnx::StoreSourceCount> store_source_labels{};
+        void SelectStoreSource(int slot);
+        void ReloadStoreSource();
         void StoreSource(bool edit);
         void StoreSearch();
         bool store_detail=false;

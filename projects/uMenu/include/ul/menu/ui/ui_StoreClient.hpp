@@ -3,9 +3,13 @@
 #include <atomic>
 #include <string>
 #include <ul/glassnx/StoreQueue.hpp>
+#include <ul/glassnx/StoreSources.hpp>
 namespace ul::menu::store {
-    bool LoadCatalog(ul::glassnx::StoreCatalog &out,std::string &error);
-    std::string SavedSource();
+    bool LoadCatalog(ul::glassnx::StoreCatalog &out,std::string &error,int slot=0);
+    std::string SavedSource(int slot=0);
+    int ActiveSource();
+    bool SaveActiveSource(int slot);
+    std::string SourceLabel(int slot);
     std::string DownloadPath(const ul::glassnx::StoreItem &item);
     bool LoadQueue(std::vector<ul::glassnx::StoreQueueRow> &out);
     bool SaveQueue(const std::vector<ul::glassnx::StoreQueueRow> &queue);
@@ -13,6 +17,7 @@ namespace ul::menu::store {
         Thread thread{};
         bool started=false,catalog=false,artwork=false;
         std::string url;
+        int source_slot=0;
         ul::glassnx::StoreItem item;
         static void Run(void *arg);
         void Execute();
@@ -27,7 +32,7 @@ namespace ul::menu::store {
         Job(const Job&)=delete;
         Job& operator=(const Job&)=delete;
         ~Job(){Stop();}
-        bool StartCatalog(const std::string &source);
+        bool StartCatalog(const std::string &source,int slot=0);
         bool StartArtwork(const std::string &source);
         bool StartDownload(const ul::glassnx::StoreItem &entry);
         void Stop();

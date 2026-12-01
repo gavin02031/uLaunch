@@ -152,6 +152,11 @@ jobs:
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/store_resume.cpp -o /tmp/glassnx-resume-test
         /tmp/glassnx-resume-test
 
+    - name: Validate private catalog slot isolation
+      run: |
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/store_sources.cpp -o /tmp/glassnx-source-test
+        /tmp/glassnx-source-test
+
     - name: Validate release notes
       run: python3 tools/glassnx_release_notes.py test
 

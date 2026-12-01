@@ -195,17 +195,35 @@ namespace ul::menu::store {
             return true;
         }
     }
-    bool LoadCatalog(StoreCatalog &out,std::string &error){
+    bool LoadCatalog(StoreCatalog &out,std::string &error,int slot){
+        const auto file=StoreSlotFile(slot,"catalog.json");
+        if(file.empty()){error="Invalid source slot";return false;}
+        const auto path=Path(file.c_str());
         std::string body;
-        if(!Read(Path("catalog.json"),StoreMaxCatalogBytes,body)&&!Read(Path("catalog.json.old"),StoreMaxCatalogBytes,body)){
-            error="Add a catalog in Sources";return false;
-        }
-        return ParseStoreCatalog<Json>(body,out,error);
+        if(Read(path,StoreMaxCatalogBytes,body)&&ParseStoreCatalog<Json>(body,out,error))return true;
+        if(Read(path+".old",StoreMaxCatalogBytes,body)&&ParseStoreCatalog<Json>(body,out,error))return true;
+        error="Add a valid JSON catalog in Sources";return false;
     }
-    std::string SavedSource(){
+    std::string SavedSource(int slot){
+        const auto file=StoreSlotFile(slot,"source.txt");
+        if(file.empty())return {};
+        const auto path=Path(file.c_str());
         std::string source;
-        if(!Read(Path("source.txt"),2048,source))Read(Path("source.txt.old"),2048,source);
-        return StoreHttpsUrl(source)?source:std::string{};
+        if(Read(path,2048,source)&&StoreHttpsUrl(source))return source;
+        if(Read(path+".old",2048,source)&&StoreHttpsUrl(source))return source;
+        return {};
+    }
+    int ActiveSource(){
+        std::string s;
+        if(!Read(Path("active-source"),16,s))Read(Path("active-source.old"),16,s);
+        return StoreDecodeSlot(s);
+    }
+    bool SaveActiveSource(int slot){
+        return StoreValidSlot(slot)&&MakeRoot()&&Save(Path("active-source"),std::to_string(slot));
+    }
+    std::string SourceLabel(int slot){
+        // Do not read and parse every cached catalog while rendering the UI.
+        return SavedSource(slot).empty()?"Local / empty":"HTTPS configured";
     }
     std::string DownloadPath(const StoreItem &item){
         return Path("downloads/")+item.id+"-"+item.sha256.substr(0,16)+".download"+(StoreSplit(item.bytes)?".parts":"");
@@ -231,9 +249,9 @@ namespace ul::menu::store {
         if(R_FAILED(threadStart(&thread))){threadClose(&thread);return false;}
         started=true;return true;
     }
-    bool Job::StartCatalog(const std::string &source){
-        if(started||!StoreHttpsUrl(source))return false;
-        catalog=true;artwork=false;url=source;total=0;return Start();
+    bool Job::StartCatalog(const std::string &source,int slot){
+        if(started||!StoreHttpsUrl(source)||!StoreValidSlot(slot))return false;
+        catalog=true;artwork=false;url=source;source_slot=slot;total=0;return Start();
     }
     bool Job::StartArtwork(const std::string &source){
         if(started||!StoreHttpsUrl(source))return false;
@@ -259,8 +277,10 @@ namespace ul::menu::store {
             if(!Request(url,t,message))return;
             StoreCatalog parsed;if(!ParseStoreCatalog<Json>(t.body,parsed,message))return;
             if(cancel.load()){message="Canceled";return;}
-            if(!Save(Path("catalog.json"),t.body)){message="Cannot save catalog";return;}
-            if(!Save(Path("source.txt"),url)){message="Catalog saved; source URL could not be saved";success=true;return;}
+            const auto catalog_file=StoreSlotFile(source_slot,"catalog.json"),source_file=StoreSlotFile(source_slot,"source.txt");
+            if(catalog_file.empty()||source_file.empty()){message="Invalid source slot";return;}
+            if(!Save(Path(catalog_file.c_str()),t.body)){message="Cannot save catalog";return;}
+            if(!Save(Path(source_file.c_str()),url)){message="Catalog saved; source URL could not be saved";success=true;return;}
             success=true;message="Catalog refreshed";return;
         }
         if(!StorePartCount(item.bytes)){message="File exceeds the supported 64 GiB catalog limit";return;}

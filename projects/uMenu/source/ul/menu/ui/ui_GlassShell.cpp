@@ -2142,8 +2142,8 @@ namespace ul::menu::ui {
         if(!store_queue_loaded){
             store_queue_ok=store::LoadQueue(store_queue);store_queue_loaded=true;
         }
-        store_catalog={};store_source=store::SavedSource();
-        store::LoadCatalog(store_catalog,store_status);
+        store_slot=store::ActiveSource();
+        ReloadStoreSource();
         if(!store_queue_ok)store_status="Download history unreadable; existing queue file preserved";
         FilterStore();hits.clear();touched=true;
         next_metrics={};ReadMetrics();
@@ -2192,7 +2192,12 @@ namespace ul::menu::ui {
                 }else store_cover_error="Artwork decode failed";
             }
         }else if(store_job->IsCatalog()){
-            if(store_job->success){store_catalog={};store_source=store::SavedSource();std::string err;store::LoadCatalog(store_catalog,err);FilterStore();}
+            if(store_job->success){
+                const auto result=store_status;
+                ReloadStoreSource();
+                if(!store_catalog.name.empty())store_status=result;
+                FilterStore();
+            }
         }else if(store_active>=0&&store_active<static_cast<int>(store_queue.size())){
             store_queue[store_active].status=store_job->success?"Verified":store_job->resumable?(store_job->cancel.load()?"Paused":"Interrupted"):store_job->cancel.load()?"Canceled":"Failed";
             PersistStoreQueue();
@@ -2221,6 +2226,19 @@ namespace ul::menu::ui {
         if(store_detail)CloseStoreProduct();
         store_tab=std::clamp(tab,0,4);store_focus=0;FilterStore();hits.clear();touched=true;
     }
+    void GlassShell::ReloadStoreSource(){
+        store_catalog={};store_source=store::SavedSource(store_slot);
+        store::LoadCatalog(store_catalog,store_status,store_slot);
+        for(int i=0;i<ul::glassnx::StoreSourceCount;i++)store_source_labels[i]=store::SourceLabel(i);
+        if(!store_catalog.name.empty())store_source_labels[store_slot]=store_catalog.name;
+        store_query.clear();store_focus=0;
+    }
+    void GlassShell::SelectStoreSource(int slot){
+        if(store_job||Conservative()||!ul::glassnx::StoreValidSlot(slot))return;
+        if(slot==store_slot)return;
+        if(!store::SaveActiveSource(slot)){store_status="Cannot save source selection";return;}
+        store_slot=slot;ReloadStoreSource();FilterStore();hits.clear();touched=true;
+    }
     void GlassShell::StoreSource(bool edit){
         if(store_job||Conservative())return;
         std::string url=store_source;
@@ -2235,7 +2253,7 @@ namespace ul::menu::ui {
         if(!ul::glassnx::StoreHttpsUrl(url)){store_status="Enter a valid HTTPS catalog URL";return;}
         if(g_MenuApplication->DisplayDialog("Load catalog?","Connect to the selected source. Use only files you are authorized to download. The URL is saved locally.",{"Cancel","Connect"},true)!=1)return;
         store_job=std::make_unique<store::Job>();
-        if(!store_job->StartCatalog(url)){store_job.reset();store_status="Could not start catalog request";return;}
+        if(!store_job->StartCatalog(url,store_slot)){store_job.reset();store_status="Could not start catalog request";return;}
         store_status="Refreshing catalog";store_started=std::chrono::steady_clock::now();
     }
     void GlassShell::StoreSearch(){
@@ -2320,6 +2338,11 @@ namespace ul::menu::ui {
         if(down&HidNpadButton_R){SetStoreTab((store_tab+1)%5);return;}
         if(down&HidNpadButton_X){if(store_job){store_auto=false;store_job->cancel=true;}else if(store_tab==3)StoreSource(false);else if(store_tab==4)RemoveStoreItem();return;}
         if(down&HidNpadButton_Y){if(store_tab<3&&!store_job)StoreSearch();else if(store_tab==3&&!store_job)StoreSource(true);else if(store_tab==4)ToggleStoreQueue();return;}
+        if(store_tab==3&&(down&(HidNpadButton_Up|HidNpadButton_StickLUp|HidNpadButton_Down|HidNpadButton_StickLDown))){
+            const int delta=(down&(HidNpadButton_Up|HidNpadButton_StickLUp))?-1:1;
+            SelectStoreSource((store_slot+delta+ul::glassnx::StoreSourceCount)%ul::glassnx::StoreSourceCount);
+            return;
+        }
         if(down&HidNpadButton_A){
             if(store_tab==3)StoreSource(true);
             else if(store_tab==4)StartStoreDownload();
@@ -2351,13 +2374,19 @@ namespace ul::menu::ui {
         Label(r,StorageText(),90,830,30,300);Label(r,"L / R   Sections",90,910,28,300);
         if(store_tab==3){
             Label(r,"Your sources",470,195,55,1300);
-            Surface(r,470,290,1350,310,32,{80,86,118,180});
-            Label(r,store_source.empty()?"No HTTPS catalog configured":"Private catalog configured",520,335,44,1210);
-            Label(r,store_catalog.name.empty()?"Local JSON catalogs supported":store_catalog.name,520,410,34,1210);
-            Button(r,520,495,570,78,"A  Add / change source",false,[this](){StoreSource(true);});
-            Button(r,1120,495,650,78,"X  Refresh",false,[this](){StoreSource(false);});
-            Label(r,"Catalog: /glassnx/store/catalog.json",490,660,32,1300);
-            Label(r,"Sources are stored locally, not in release packages.",490,720,29,1300);
+            for(int i=0;i<ul::glassnx::StoreSourceCount;i++){
+                const int y=282+i*120;
+                Surface(r,470,y,1350,105,24,i==store_slot?AccentColor({102,113,163,255}):pu::ui::Color{59,64,89,210});
+                if(i==store_slot)OutlineShape(r,{240,242,255,235},470,y,1350,105,24);
+                Label(r,"Source "+std::to_string(i+1),510,y+15,38,300);
+                Label(r,store_source_labels[i],850,y+18,32,880);
+                if(i==store_slot)Label(r,"Active",510,y+61,27,300);
+                hits.push_back({470,y,1350,105,[this,i](){SelectStoreSource(i);}});
+            }
+            Label(r,"Private URLs remain on this SD card. Up / down to select.",490,782,29,1300);
+            Button(r,470,845,660,85,"A  Add / change URL",false,[this](){StoreSource(true);});
+            Button(r,1150,845,670,85,"X  Refresh source",false,[this](){StoreSource(false);});
+            Label(r,"Local file: /glassnx/store/"+ul::glassnx::StoreSlotFile(store_slot,"catalog.json"),490,953,27,1300);
         }else if(downloads){
             Label(r,"Downloads",470,190,54,1300);
             Surface(r,470,275,1350,340,30,{40,65,91,240});
