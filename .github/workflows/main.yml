@@ -110,6 +110,11 @@ jobs:
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/storage_index.cpp -o /tmp/glassnx-storage-test
         /tmp/glassnx-storage-test
 
+    - name: Validate updater preflight bounds and build marker
+      run: |
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/update_preflight.cpp -o /tmp/glassnx-preflight-test
+        /tmp/glassnx-preflight-test
+
     - name: Validate release notes
       run: python3 tools/glassnx_release_notes.py test
 
