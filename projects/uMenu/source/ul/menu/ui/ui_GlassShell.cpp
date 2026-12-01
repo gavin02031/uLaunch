@@ -2194,7 +2194,7 @@ namespace ul::menu::ui {
         }else if(store_job->IsCatalog()){
             if(store_job->success){store_catalog={};store_source=store::SavedSource();std::string err;store::LoadCatalog(store_catalog,err);FilterStore();}
         }else if(store_active>=0&&store_active<static_cast<int>(store_queue.size())){
-            store_queue[store_active].status=store_job->success?"Verified":store_job->cancel.load()?"Canceled":"Failed";
+            store_queue[store_active].status=store_job->success?"Verified":store_job->resumable?(store_job->cancel.load()?"Paused":"Interrupted"):store_job->cancel.load()?"Canceled":"Failed";
             PersistStoreQueue();
         }
         store_active=-1;store_job.reset();next_metrics={};ReadMetrics();
@@ -2367,7 +2367,7 @@ namespace ul::menu::ui {
             const auto eta=store_rates.Eta(received,total);
             const int fill=total?static_cast<int>(1250.0*double(std::min(received,total))/double(total)):0;
             Label(r,store_active>=0&&store_active<static_cast<int>(store_queue.size())?store_queue[store_active].item.name:"No active download",510,305,42,1250);
-            Label(r,total?std::to_string(received/1048576)+" / "+std::to_string((total+1048575)/1048576)+" MiB  |  "+std::to_string(static_cast<u64>(rate/1024))+" KiB/s  |  "+(eta?std::to_string((eta+59)/60)+" min remaining":"Estimating"):"Start a queued item to download",510,374,30,1200);
+            Label(r,store_job&&store_job->rehashing.load()?"Checking saved partial data...":total?std::to_string(received/1048576)+" / "+std::to_string((total+1048575)/1048576)+" MiB  |  "+std::to_string(static_cast<u64>(rate/1024))+" KiB/s  |  "+(eta?std::to_string((eta+59)/60)+" min remaining":"Estimating"):"Start a queued item to download",510,374,30,1200);
             FillShape(r,{70,86,110,255},520,435,1250,15,7);if(fill)FillShape(r,{92,184,232,255},520,435,fill,15,7);
             FillShape(r,{25,42,63,255},520,475,1250,105,8);
             const double peak=std::max(1.0,store_rates.Peak());
@@ -2383,9 +2383,9 @@ namespace ul::menu::ui {
                 hits.push_back({470,y,1350,80,[this,n](){store_focus=n;}});
             }
             if(store_queue.empty())Label(r,"Your download queue is empty",510,685,38,1250);
-            Button(r,470,915,435,78,"A  Start / verify",false,[this](){StartStoreDownload();});
+            Button(r,470,915,435,78,"A  Start / resume",false,[this](){StartStoreDownload();});
             Button(r,925,915,435,78,store_auto?"Y  Stop queue":"Y  Start queue",store_auto,[this](){ToggleStoreQueue();});
-            Button(r,1380,915,440,78,store_job?"X  Cancel":"X  Remove",false,[this](){if(store_job){store_auto=false;store_job->cancel=true;}else RemoveStoreItem();});
+            Button(r,1380,915,440,78,store_job?(store_job->IsDownload()?"X  Pause":"X  Cancel"):"X  Remove",false,[this](){if(store_job){store_auto=false;store_job->cancel=true;}else RemoveStoreItem();});
         }else{
             Label(r,store_tab==0?"Discover":store_tab==1?"Homebrew":"My Collection",470,190,55,1000);
             Button(r,1430,195,390,72,store_query.empty()?"Y  Search":store_query,false,[this](){if(!store_job)StoreSearch();});

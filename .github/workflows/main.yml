@@ -147,6 +147,11 @@ jobs:
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/store_artwork.cpp -o /tmp/glassnx-art-test
         /tmp/glassnx-art-test
 
+    - name: Validate Store resume prefix and HTTP range rules
+      run: |
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/store_resume.cpp -o /tmp/glassnx-resume-test
+        /tmp/glassnx-resume-test
+
     - name: Validate release notes
       run: python3 tools/glassnx_release_notes.py test
 

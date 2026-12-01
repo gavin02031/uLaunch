@@ -186,8 +186,9 @@
       "Live transfer history chart with recent speed and ETA, controller grid navigation, and optional Store dock shortcut.",
       "Persistent SD download queue, explicit sequential queue start/stop, remove entries without deleting files, and reverify existing downloads after restart.",
       "Large authorized file transfer up to 64 GiB, using ordered 1 GiB chunks above the conservative single-file threshold, with a whole-stream SHA-256 and multipart manifest.",
-      "Dedicated eShop-inspired product details with description, file size, version, artwork loading, and explicit queue confirmation. Fix native build warnings."
+      "Dedicated eShop-inspired product details with description, file size, version, artwork loading, and explicit queue confirmation. Fix native build warnings.",
+      "Pause and resume authorized downloads from a validated on-disk prefix; require exact HTTPS Content-Range, rehash saved bytes, check remaining free space, and quarantine digest mismatches."
     ],
-    "limitations": "Development preview. Single catalog, PNG detail artwork only; no grid art cache, background transfers, resume or automatic installation. Files are staged in /glassnx/store/downloads; max 64 GiB per catalog item; larger files saved as multipart archives, not automatically installed. No bundled personal sources. Hardware verification required."
+    "limitations": "Development preview. Single catalog, PNG detail artwork only; no grid art cache, background transfers or automatic installation. Files are staged in /glassnx/store/downloads; max 64 GiB per catalog item; larger files saved as multipart archives, not automatically installed. No bundled personal sources. Hardware verification required. Resume requires server HTTP byte-range support; old unmarked partials require manual inspection. Hardware resume tests pending."
   }
 }

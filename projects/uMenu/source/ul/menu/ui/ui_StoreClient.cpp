@@ -1,5 +1,8 @@
 #include <ul/menu/ui/ui_StoreClient.hpp>
 #include <ul/glassnx/StoreParts.hpp>
+#include <ul/glassnx/StoreResume.hpp>
+#include <dirent.h>
+#include <cctype>
 #include <ul/glassnx/StoreArtwork.hpp>
 #include <unistd.h>
 #include <switch/crypto/sha256.h>
@@ -61,15 +64,24 @@ namespace ul::menu::store {
             FILE *file=nullptr;
             Sha256Context hash{};
             u64 count=0,limit=0,opened=0;
-            bool disk=false,split=false;
+            bool disk=false,split=false,append_tail=false;
+            u64 resume=0;
+            int http=0;
+            bool range_ok=false,identity=true;
             bool Close(){
                 if(!file)return true;
                 const bool ok=fclose(file)==0;file=nullptr;return ok;
             }
             bool Open(){
                 const auto path=split?PartPath(stage,opened):stage;
-                if(Exists(path))return false;
-                file=fopen(path.c_str(),"wb");
+                if(append_tail){
+                    if(!Regular(path))return false;
+                    file=fopen(path.c_str(),"ab");
+                    if(file)append_tail=false;
+                }else{
+                    if(Exists(path))return false;
+                    file=fopen(path.c_str(),"wb");
+                }
                 if(file)++opened;
                 return file!=nullptr;
             }
@@ -82,10 +94,41 @@ namespace ul::menu::store {
                 }else if(opened)remove(stage.c_str());
             }
         };
+        size_t Header(char *data,size_t size,size_t count,void *opaque){
+            auto &t=*static_cast<Transfer*>(opaque);
+            if(size&&count>SIZE_MAX/size)return 0;
+            const auto n=size*count;
+            if(n>16384)return 0;
+            const std::string line(data,n);
+            if(line.rfind("HTTP/",0)==0){
+                const auto pos=line.find(' ');
+                t.http=0;t.range_ok=false;t.identity=true;
+                if(pos!=std::string::npos&&pos+3<line.size()){
+                    const auto code=line.substr(pos+1,3);
+                    if(std::all_of(code.begin(),code.end(),[](unsigned char c){return c>='0'&&c<='9';}))
+                        t.http=(code[0]-'0')*100+(code[1]-'0')*10+code[2]-'0';
+                }
+            }else{
+                const auto colon=line.find(':');
+                if(colon!=std::string::npos){
+                    auto name=line.substr(0,colon);
+                    for(char &c:name)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    if(name=="content-range")t.range_ok=StoreExactRange(line.substr(colon+1),t.resume,t.limit);
+                    if(name=="content-encoding"){
+                        auto value=line.substr(colon+1);
+                        const auto first=value.find_first_not_of(" \t\r\n"),last=value.find_last_not_of(" \t\r\n");
+                        t.identity=first!=std::string::npos&&value.substr(first,last-first+1)=="identity";
+                    }
+                }
+            }
+            return n;
+        }
         size_t Write(char *data,size_t size,size_t count,void *opaque){
             auto &t=*static_cast<Transfer*>(opaque);
             if(t.job.cancel.load()||(size&&count>SIZE_MAX/size))return 0;
             const size_t n=size*count;
+            if(t.http>=300&&t.http<400)return n; // Redirect bodies are never saved.
+            if(!t.identity||(t.resume?(t.http!=206||!t.range_ok):t.http!=200))return 0;
             if(n>t.limit-t.count)return 0;
             if(t.disk){
                 size_t offset=0;
@@ -132,6 +175,10 @@ namespace ul::menu::store {
             curl_easy_setopt(c,CURLOPT_LOW_SPEED_TIME,12L);
             curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);
             curl_easy_setopt(c,CURLOPT_FAILONERROR,1L);
+            curl_easy_setopt(c,CURLOPT_HEADERFUNCTION,Header);
+            curl_easy_setopt(c,CURLOPT_HEADERDATA,&t);
+            curl_easy_setopt(c,CURLOPT_HTTP_CONTENT_DECODING,0L);
+            if(t.resume)curl_easy_setopt(c,CURLOPT_RESUME_FROM_LARGE,static_cast<curl_off_t>(t.resume));
             curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,Write);
             curl_easy_setopt(c,CURLOPT_WRITEDATA,&t);
             curl_easy_setopt(c,CURLOPT_NOPROGRESS,0L);
@@ -141,7 +188,8 @@ namespace ul::menu::store {
             curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&http);
             curl_easy_cleanup(c);socketExit();
             if(t.job.cancel.load()){message="Canceled";return false;}
-            if(rc!=CURLE_OK||http!=200){message="Transfer failed ("+std::to_string(int(rc))+", HTTP "+std::to_string(http)+")";return false;}
+            if(t.resume&&(http!=206||!t.range_ok)){message="Server did not accept the exact resume range; saved bytes kept";return false;}
+            if(rc!=CURLE_OK||http!=(t.resume?206:200)||!t.identity){message="Transfer failed ("+std::to_string(int(rc))+", HTTP "+std::to_string(http)+")";return false;}
             return true;
         }
     }
@@ -176,7 +224,7 @@ namespace ul::menu::store {
     void Job::Run(void *arg){auto &job=*static_cast<Job*>(arg);job.Execute();job.done.store(true,std::memory_order_release);}
     bool Job::Start(){
         if(started)return false;
-        received=0;done=false;cancel=false;
+        received=0;done=false;cancel=false;rehashing=false;resumable=false;
         if(R_FAILED(threadCreate(&thread,Run,this,nullptr,0x20000,0x2c,-2)))return false;
         if(R_FAILED(threadStart(&thread))){threadClose(&thread);return false;}
         started=true;return true;
@@ -240,25 +288,88 @@ namespace ul::menu::store {
             message=success?"Existing download verified":"Existing download failed verification; not overwritten";
             return;
         }
-        struct statvfs sv{};
-        if(statvfs("sdmc:/",&sv)!=0||!sv.f_frsize||static_cast<u64>(sv.f_bavail)*sv.f_frsize<item.bytes+Reserve){message="Not enough verified SD free space";return;}
-        // Never overwrite an existing staging directory. An unexpected restart
-        // leaves it available for inspection rather than deleting unknown data.
-        if(Exists(part)){message="Interrupted staging exists; inspect the .part path in Store downloads";return;}
-        if(split&&mkdir(part.c_str(),0777)!=0){message="Cannot create multipart staging folder";return;}
-        Transfer t{*this};t.disk=true;t.split=split;t.stage=part;t.limit=item.bytes;sha256ContextCreate(&t.hash);
-        const bool ok=Request(url,t,message),closed=t.Close();
-        if(!ok||!closed||t.count!=item.bytes||cancel.load()){
-            t.Cleanup();if(ok)message=cancel.load()?"Canceled":"Incomplete download";return;
+        const auto marker=part+".resume";
+        const auto identity=Json{{"version",1},{"id",item.id},{"bytes",item.bytes},{"sha256",item.sha256}}.dump();
+        if(Exists(marker)){
+            std::string saved;
+            if(!Read(marker,1024,saved)||saved!=identity){message="Resume marker mismatch; staging preserved";return;}
+        }else{
+            if(Exists(part)){message="Unrecognized partial download; move it out of Store before retry";return;}
+            if(!Save(marker,identity)){message="Cannot write resume marker";return;}
         }
-        if(DigestHex(t.hash)!=item.sha256){t.Cleanup();message="SHA-256 mismatch; download discarded";return;}
+        if(split&& !Exists(part)&&mkdir(part.c_str(),0777)!=0){message="Cannot create multipart staging folder";return;}
+        if(Exists(part)&&(split?!Directory(part):!Regular(part))){message="Unexpected staging type; preserved";return;}
+        Transfer t{*this};t.disk=true;t.split=split;t.stage=part;t.limit=item.bytes;sha256ContextCreate(&t.hash);
+        std::vector<u64> sizes;
+        bool missing=false;
+        for(u64 i=0;i<StorePartCount(item.bytes);++i){
+            const auto path=split?PartPath(part,i):part;
+            struct stat st{};
+            if(stat(path.c_str(),&st)!=0){
+                if(errno!=ENOENT){message="Cannot inspect saved download";return;}
+                missing=true;continue;
+            }
+            if(missing||!S_ISREG(st.st_mode)||st.st_size<0){message="Invalid partial layout; preserved";return;}
+            sizes.push_back(static_cast<u64>(st.st_size));
+        }
+        std::uint64_t offset=0;
+        if(!StoreResumePrefix(item.bytes,sizes,offset)){message="Invalid partial lengths; preserved";return;}
+        if(split){
+            auto dir=opendir(part.c_str());
+            if(!dir){message="Cannot inspect multipart folder";return;}
+            bool valid=true;
+            while(auto entry=readdir(dir)){
+                const std::string name=entry->d_name;
+                if(name=="."||name=="..")continue;
+                if(name=="manifest.json"&&offset==item.bytes)continue;
+                bool known=false;
+                for(size_t i=0;i<sizes.size();++i)if(name==StorePartName(i)){known=true;break;}
+                if(!known){valid=false;break;}
+            }
+            closedir(dir);
+            if(!valid){message="Unexpected staging files; preserved";return;}
+        }
+        resumable=true;
+        struct statvfs sv{};
+        if(statvfs("sdmc:/",&sv)!=0||!sv.f_frsize||static_cast<u64>(sv.f_bavail)*sv.f_frsize<item.bytes-offset+Reserve){message="Not enough SD free space for remaining bytes";return;}
+        rehashing=true;
+        unsigned char buffer[16384];
+        for(size_t i=0;i<sizes.size();++i){
+            const auto path=split?PartPath(part,i):part;
+            auto fp=fopen(path.c_str(),"rb");
+            if(!fp){rehashing=false;message="Cannot read partial file";return;}
+            u64 remaining=sizes[i];bool good=true;
+            while(remaining&&!cancel.load()){
+                const auto n=static_cast<size_t>(std::min<u64>(remaining,sizeof(buffer)));
+                if(fread(buffer,1,n,fp)!=n){good=false;break;}
+                sha256ContextUpdate(&t.hash,buffer,n);remaining-=n;
+            }
+            if(fclose(fp)!=0)good=false;
+            if(cancel.load()||!good||remaining){rehashing=false;message=cancel.load()?"Paused; saved bytes kept":"Partial read failed; preserved";return;}
+        }
+        rehashing=false;t.count=offset;t.resume=offset;t.opened=sizes.size();
+        if(!sizes.empty()&&sizes.back()<StorePartLength(item.bytes,sizes.size()-1)){t.append_tail=true;--t.opened;}
+        received.store(offset);
+        const bool ok=offset==item.bytes||Request(url,t,message),closed=t.Close();
+        if(!ok||!closed||t.count!=item.bytes||cancel.load()){
+            if(cancel.load())message="Paused; saved bytes kept";
+            else if(ok)message="Incomplete transfer; saved bytes kept";
+            return;
+        }
+        if(DigestHex(t.hash)!=item.sha256){
+            const auto bad=part+".bad";
+            if(!Exists(bad)&&rename(part.c_str(),bad.c_str())==0){remove(marker.c_str());resumable=false;message="SHA-256 mismatch; quarantined partial. Retry from zero.";}
+            else message="SHA-256 mismatch; partial preserved for inspection";
+            return;
+        }
         if(split){
             const auto manifest=Json{{"version",1},{"bytes",item.bytes},{"sha256",item.sha256},{"part_bytes",StorePartBytes},{"parts",StorePartCount(item.bytes)}}.dump();
-            if(!Save(part+"/manifest.json",manifest)){t.Cleanup();message="Cannot write multipart manifest";return;}
+            if(!Save(part+"/manifest.json",manifest)){message="Cannot write multipart manifest; verified data kept";return;}
         }
         if(Exists(dest)||rename(part.c_str(),dest.c_str())!=0){
-            t.Cleanup();message="Cannot finalize download";return;
+            message="Cannot finalize download; verified data kept";return;
         }
+        remove(marker.c_str());resumable=false;
         success=true;message=split?"Verified and saved as ordered 1 GiB parts":"Verified and saved";
     }
 }

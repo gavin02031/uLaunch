@@ -18,7 +18,8 @@ namespace ul::menu::store {
         void Execute();
         bool Start();
     public:
-        std::atomic<bool> cancel{false},done{false};
+        std::atomic<bool> cancel{false},done{false},rehashing{false};
+        bool resumable=false;
         std::atomic<u64> received{0},total{0};
         bool success=false;
         std::string message,artwork_data;

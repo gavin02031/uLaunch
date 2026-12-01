@@ -28,3 +28,6 @@ The transfer accepts up to 64 GiB per catalog item, subject to free space. Files
 
 ## Product details
 Native item screen with bounded description lines and optional user-requested HTTPS PNG artwork (2 MiB, max 1280 x 720). One decoded texture per open detail screen; no background artwork prefetch or cache. No new third-party catalogs bundled. Hardware testing required.
+
+## Resume preview
+A per-item identity marker permits recovery of a contiguous single-file or multipart prefix after pause, network failure or unexpected shutdown. The worker rehashes saved bytes, checks remaining space, validates an exact 206 Content-Range before appending, and verifies the complete digest before promotion. Unsupported range responses preserve the partial; old unmarked staging and unknown files are never overwritten. No background transfers; physical interruption tests remain required.

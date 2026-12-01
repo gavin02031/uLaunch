@@ -8,7 +8,7 @@ namespace ul::glassnx {
     inline std::string RestoreStoreStatus(const std::string &status,bool exists){
         if(status=="Verified"||status=="Saved (unchecked)")return exists?"Saved (unchecked)":"Queued";
         if(status=="Downloading")return "Interrupted";
-        if(status=="Queued"||status=="Failed"||status=="Canceled"||status=="Interrupted")return status;
+        if(status=="Queued"||status=="Failed"||status=="Canceled"||status=="Interrupted"||status=="Paused")return status;
         return "Queued";
     }
     inline int NextStoreItem(const std::vector<StoreQueueRow> &queue){
