@@ -1,6 +1,10 @@
 #include <ul/menu/ui/ui_GlassShell.hpp>
 #include <ul/menu/ui/ui_ArtworkClient.hpp>
 #include <ul/glassnx/Artwork.hpp>
+#include <ul/glassnx/Brand.hpp>
+#include <ul/menu/smi/smi_Commands.hpp>
+#include <sys/stat.h>
+#include <switch/services/ns.h>
 #include <ul/glassnx/Surface.hpp>
 #include <ul/glassnx/ShapeRaster.hpp>
 #include <ul/glassnx/LockscreenPrefs.hpp>
@@ -141,7 +145,7 @@ namespace ul::menu::ui {
         if(system_sounds)PlayPrismSound(1);else ReleasePrismSound();
     }
     void GlassShell::ScanMusic(){
-        music_tracks.clear();music_focus=0;music_error.clear();
+        music_tracks.clear();music_queue.Clear();music_focus=0;music_error.clear();
         const auto scan=ul::glassnx::ScanDirectory("sdmc:/glassnx/music");
         if(scan.error){music_error="Create /glassnx/music and copy your audio files there.";return;}
         for(const auto &e:scan.entries)if(e.regular){
@@ -157,6 +161,53 @@ namespace ul::menu::ui {
         if(Conservative()){g_MenuApplication->ShowNotification("Close the game and disable Safe Mode to use Music");return;}
         CloseHub();hub_mode=13;hits.clear();touched=true;
         if(!music_owned)ScanMusic();else music_focus=music_current;
+        RefreshSpotify();
+    }
+    namespace {
+        constexpr const char *SwitifyPath="sdmc:/switch/Switify/Switify.nro";
+        bool ExternalMusicPresent(){
+            struct stat info{};
+            return stat(SwitifyPath,&info)==0&&S_ISREG(info.st_mode)&&info.st_size>0;
+        }
+    }
+    void GlassShell::RefreshSpotify(){spotify_installed=ExternalMusicPresent();}
+    void GlassShell::OpenSpotify(){
+        if(Conservative()){
+            g_MenuApplication->ShowNotification("Close the game and disable Safe Mode first");return;
+        }
+        RefreshSpotify();
+        if(!spotify_installed){
+            g_MenuApplication->DisplayDialog("Spotify companion",
+                "Install Switify separately from its official project release. Expected file: /switch/Switify/Switify.nro. A Premium account is required. GlassNX does not include or authenticate this player.",
+                {"OK"},true);
+            return;
+        }
+        if(g_GlobalSettings.cache_hb_takeover_app_id==os::InvalidApplicationId){
+            g_MenuApplication->DisplayDialog("Full memory required",
+                "Configure a homebrew takeover application in GlassNX first. Switify requires full application memory.",
+                {"OK"},true);return;
+        }
+        if(g_MenuApplication->DisplayDialog("Open Switify?",
+            "Launch the independently installed unofficial Spotify player. Local music will stop.",
+            {"Cancel","Open"},true)!=1)return;
+        if(!ExternalMusicPresent()||Conservative())return;
+        StopMusic(false);ReleasePrismSound();
+        g_MenuApplication->FadeOutToNonLibraryApplet();
+        const auto rc=smi::LaunchHomebrewApplication(SwitifyPath,SwitifyPath);
+        if(R_SUCCEEDED(rc)){g_MenuApplication->Finalize();return;}
+        g_MenuApplication->FadeIn();g_MenuApplication->ResetFade();
+        g_MenuApplication->StartPlayBgm();
+        g_MenuApplication->ShowNotification("Spotify companion could not launch");
+    }
+    void GlassShell::SetMusicVolume(int value){
+        music_volume=std::clamp(value,0,100);
+        if(music_owned)Mix_VolumeMusic(music_volume*MIX_MAX_VOLUME/100);
+        SavePreferences();
+    }
+    void GlassShell::ToggleMusicShuffle(){
+        music_shuffle=!music_shuffle;music_queue.Clear();
+        if(music_shuffle&&music_owned)music_queue.Reset(music_tracks.size(),music_current,music_rng);
+        SavePreferences();
     }
     void GlassShell::StopMusic(bool restore){
         if(!music_owned&&!music_handle)return;
@@ -165,7 +216,7 @@ namespace ul::menu::ui {
             Mix_HaltMusic();Mix_VolumeMusic(music_previous_volume);
         }
         if(music_handle){Mix_FreeMusic(music_handle);music_handle=nullptr;}
-        const bool was_owned=music_owned;music_owned=false;music_current=-1;
+        const bool was_owned=music_owned;music_owned=false;music_current=-1;music_queue.Clear();
         if(restore&&was_owned&&!Conservative())g_MenuApplication->StartPlayBgm();
     }
     void GlassShell::PlayMusicTrack(int index){
@@ -181,6 +232,8 @@ namespace ul::menu::ui {
         if(!music_owned){music_previous_volume=Mix_VolumeMusic(-1);music_owned=true;}
         Mix_HaltMusic();if(music_handle)Mix_FreeMusic(music_handle);
         music_handle=next;music_current=index;music_focus=index;
+        if(music_shuffle&&!music_queue.Matches(music_tracks.size(),index))
+            music_queue.Reset(music_tracks.size(),index,music_rng);
         Mix_VolumeMusic(music_volume*MIX_MAX_VOLUME/100);
         if(Mix_PlayMusic(music_handle,0)!=0){StopMusic(true);music_error="Unable to play this audio file";return;}
         music_error.clear();
@@ -192,68 +245,123 @@ namespace ul::menu::ui {
     }
     void GlassShell::NextMiniMusic(){
         if(Conservative()||!music_owned||music_tracks.empty())return;
-        const int next=music_current+1;
-        if(next<static_cast<int>(music_tracks.size()))PlayMusicTrack(next);
-        else if(music_repeat)PlayMusicTrack(0);
-        else StopMusic(true);
+        int next=-1;
+        if(music_shuffle){
+            if(!music_queue.Matches(music_tracks.size(),music_current))
+                music_queue.Reset(music_tracks.size(),music_current,music_rng);
+            next=music_queue.Next();
+            if(next<0&&music_repeat)next=music_queue.Restart(music_rng);
+        }else{
+            next=music_current+1;
+            if(next>=static_cast<int>(music_tracks.size()))next=music_repeat?0:-1;
+        }
+        if(next>=0){
+            // Repeating a one-track library must restart, not trigger the
+            // play/pause toggle used when the user selects the current row.
+            if(next==music_current&&music_owned&&music_handle&&Mix_PlayingMusic()){
+                Mix_RewindMusic();
+                if(Mix_PausedMusic())Mix_ResumeMusic();
+            }else PlayMusicTrack(next);
+            if(music_current!=next||!Mix_PlayingMusic()){
+                StopMusic(true);music_error="Unable to play next track";
+            }
+        }else StopMusic(true);
+    }
+    void GlassShell::PreviousMiniMusic(){
+        if(Conservative()||music_tracks.empty())return;
+        const int current=music_owned?music_current:music_focus;
+        int previous=current>0?current-1:static_cast<int>(music_tracks.size())-1;
+        if(music_shuffle&&music_owned){
+            if(!music_queue.Matches(music_tracks.size(),current))
+                music_queue.Reset(music_tracks.size(),current,music_rng);
+            previous=music_queue.Previous();if(previous<0)previous=current;
+        }
+        if(music_owned&&previous==music_current){
+            Mix_RewindMusic();if(Mix_PausedMusic())Mix_ResumeMusic();
+        }else PlayMusicTrack(previous);
     }
     void GlassShell::UpdateMusic(){
         if(!music_owned||!music_handle||Conservative()||Mix_PlayingMusic()||Mix_PausedMusic())return;
-        const int next=music_current+1;
-        if(next>=0&&next<static_cast<int>(music_tracks.size())){
-            PlayMusicTrack(next);
-            if(music_current!=next||!Mix_PlayingMusic())StopMusic(true);
-        }else if(music_repeat&&!music_tracks.empty()){
-            PlayMusicTrack(0);
+        if(music_repeat_one&&music_current>=0){
+            PlayMusicTrack(music_current);
             if(!Mix_PlayingMusic())StopMusic(true);
-        }else StopMusic(true);
+            return;
+        }
+        NextMiniMusic();
     }
-    void GlassShell::CycleMusicRepeat(){music_repeat=!music_repeat;}
+    void GlassShell::CycleMusicRepeat(){
+        if(music_repeat_one){music_repeat_one=false;music_repeat=false;}
+        else if(music_repeat){music_repeat_one=true;music_repeat=false;}
+        else music_repeat=true;
+        SavePreferences();
+    }
     void GlassShell::MusicInput(u64 down){
+        if(down&HidNpadButton_ZR){OpenSpotify();return;}
+        if(down&HidNpadButton_ZL){ToggleMusicShuffle();return;}
         if(down&HidNpadButton_Plus){CycleMusicRepeat();return;}
         if(down&HidNpadButton_X){StopMusic(true);return;}
-        if(down&HidNpadButton_Y){StopMusic(true);ScanMusic();return;}
+        if(down&HidNpadButton_Y){StopMusic(true);ScanMusic();RefreshSpotify();return;}
         if(down&HidNpadButton_A){PlayMusicTrack(music_focus);return;}
         if(down&(HidNpadButton_Left|HidNpadButton_Right|HidNpadButton_StickLLeft|HidNpadButton_StickLRight)){
-            music_volume=std::clamp(music_volume+((down&(HidNpadButton_Right|HidNpadButton_StickLRight))?5:-5),0,100);
-            if(music_owned)Mix_VolumeMusic(music_volume*MIX_MAX_VOLUME/100);
+            SetMusicVolume(music_volume+((down&(HidNpadButton_Right|HidNpadButton_StickLRight))?5:-5));
             return;
         }
         if(music_tracks.empty())return;
-        if(down&HidNpadButton_L){if(music_focus>0)PlayMusicTrack(music_focus-1);}
-        else if(down&HidNpadButton_R){if(music_focus+1<static_cast<int>(music_tracks.size()))PlayMusicTrack(music_focus+1);}
+        if(down&HidNpadButton_L){PreviousMiniMusic();}
+        else if(down&HidNpadButton_R){
+            if(music_owned)NextMiniMusic();
+            else if(music_focus+1<static_cast<int>(music_tracks.size()))PlayMusicTrack(music_focus+1);
+        }
         else if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))music_focus=std::max(0,music_focus-1);
         else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))music_focus=std::min(static_cast<int>(music_tracks.size())-1,music_focus+1);
     }
     void GlassShell::RenderMusic(Renderer &r){
         r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
-        Label(r,"GlassNX Music",100,80,64,1350);
-        Label(r,"Local audio library  /  "+std::to_string(music_tracks.size())+" tracks  /  Plays across HOME",100,175,30,1300);
+        Label(r,"GlassNX Music",100,80,64,950);
+        Label(r,"Local library  /  "+std::to_string(music_tracks.size())+" tracks",100,175,30,950);
+        Button(r,1050,90,430,80,spotify_installed?"ZR  Open Spotify":"ZR  Spotify setup",false,[this](){OpenSpotify();});
         Button(r,1510,90,300,80,"B  Back",false,[this](){CloseHub();});
+        Label(r,spotify_installed?"Switify detected":"Optional external player",1265,185,27,500,true);
         const int start=(music_focus/6)*6;
+        if(music_tracks.empty()){
+            Surface(r,100,250,1050,350,28,{40,58,89,200});
+            Glyph(r,"volume",570,290,95);
+            Label(r,"Your music library is empty",625,410,42,950,true);
+            Label(r,"Copy MP3, FLAC, OGG or WAV files to /glassnx/music",625,478,27,940,true);
+            Button(r,420,530,410,60,"Y  Refresh library",false,[this](){ScanMusic();RefreshSpotify();});
+        }
         for(int i=0;i<6&&start+i<static_cast<int>(music_tracks.size());++i){
             const int idx=start+i,y=250+i*110;
             FillShape(r,idx==music_focus?AccentColor({52,79,113,255}):pu::ui::Color{29,42,61,255},100,y,1050,97,22);
             if(idx==music_focus)OutlineShape(r,{225,239,255,235},100,y,1050,97,22);
-            Label(r,music_tracks[idx],130,y+25,37,920);
+            auto title=music_tracks[idx];const auto dot=title.find_last_of('.');
+            if(dot!=std::string::npos)title.resize(dot);
+            Label(r,title,130,y+25,37,920);
             if(idx==music_current&&music_owned)Label(r,Mix_PausedMusic()?"II":Mix_PlayingMusic()?">":"-",1090,y+32,27,55);
             hits.push_back({100,y,1050,97,[this,idx](){music_focus=idx;PlayMusicTrack(idx);}});
         }
         FillShape(r,{29,42,61,255},1190,250,630,650,32);
-        Glyph(r,"volume",1410,315,140);
-        Button(r,1230,475,550,62,music_repeat?"Repeat library: On":"Repeat library: Off",false,[this](){CycleMusicRepeat();});
+        Surface(r,1375,285,260,170,34,{75,104,151,210});
+        Glyph(r,"volume",1445,309,120);
+        Button(r,1230,475,265,62,music_repeat_one?"Repeat: One":music_repeat?"Repeat: All":"Repeat: Off",false,[this](){CycleMusicRepeat();});
+        Button(r,1515,475,265,62,music_shuffle?"Shuffle: On":"Shuffle: Off",false,[this](){ToggleMusicShuffle();});
         Label(r,"Now playing",1230,550,37,550);
         const bool playing=music_owned&&Mix_PlayingMusic();
         Label(r,playing&&music_current>=0&&music_current<static_cast<int>(music_tracks.size())?music_tracks[music_current]:"No track playing",1230,600,37,550);
         Label(r,playing?(Mix_PausedMusic()?"Paused":"Playing"):"Stopped",1230,660,30,550);
-        Label(r,"Player volume  "+std::to_string(music_volume)+"%",1230,715,30,550);
+        Label(r,"Volume  "+std::to_string(music_volume)+"%",1505,715,30,370,true);
         FillShape(r,{65,78,99,255},1230,762,550,9,4);
         if(music_volume)FillShape(r,{110,207,162,255},1230,762,550*music_volume/100,9,4);
-        Button(r,1230,800,265,75,playing&&!Mix_PausedMusic()?"Pause":"Play",false,[this](){PlayMusicTrack(music_owned&&music_current>=0?music_current:music_focus);});
-        Button(r,1515,800,265,75,"Stop",false,[this](){StopMusic(true);});
+        // Touch volume is adjusted in steps to avoid SD writes for every drag frame.
+        Button(r,1230,705,80,45,"-",false,[this](){SetMusicVolume(music_volume-5);});
+        Button(r,1700,705,80,45,"+",false,[this](){SetMusicVolume(music_volume+5);});
+        Button(r,1230,800,125,75,"Prev",false,[this](){PreviousMiniMusic();});
+        Button(r,1365,800,145,75,playing&&!Mix_PausedMusic()?"Pause":"Play",false,[this](){PlayMusicTrack(music_owned&&music_current>=0?music_current:music_focus);});
+        Button(r,1520,800,125,75,"Next",false,[this](){if(music_owned)NextMiniMusic();else if(music_focus+1<static_cast<int>(music_tracks.size()))PlayMusicTrack(music_focus+1);});
+        Button(r,1655,800,125,75,"Stop",false,[this](){StopMusic(true);});
         if(!music_error.empty())Label(r,music_error,100,925,30,1710);
         Hint(r,100,1010,260,"A","Play / pause");Hint(r,380,1010,240,"LR","Tracks");Hint(r,640,1010,260,"X","Stop");Hint(r,920,1010,260,"Y","Refresh");
-        Label(r,"+ Repeat  /  Left-right volume",1240,1016,27,580);
+        Label(r,"ZL Shuffle  /  + Repeat  /  Left-right volume",1190,1016,27,650);
     }
     bool GlassShell::Conservative() const {return safe_mode||g_GlobalSettings.IsSuspended();}
     void GlassShell::ClearMaterials(){materials.clear();material_bytes=0;surface_cache.clear();surface_bytes=0;}
@@ -1604,6 +1712,11 @@ namespace ul::menu::ui {
             int clock=0;if(fscanf(fp," Clock %d",&clock)==1)clock_12h=clock==1;
             int sound=0;if(fscanf(fp," Sounds %d",&sound)==1)system_sounds=sound==1;
             unsigned n=0;if(fscanf(fp," LaunchPrefs %u",&n)==1&&n<=512)for(unsigned i=0;i<n;++i){unsigned long long id=0;unsigned flags=0;if(fscanf(fp,"%llx %u",&id,&flags)!=2)break;if(id&&flags>0&&flags<=3)launch_prefs[static_cast<u64>(id)]=flags;}
+            int volume=65,repeat=0,shuffle=0;
+            if(fscanf(fp," Music %d %d",&volume,&repeat)==2){
+                music_volume=std::clamp(volume,0,100);music_repeat=repeat==1;music_repeat_one=repeat==2;
+                if(fscanf(fp," Shuffle %d",&shuffle)==1)music_shuffle=shuffle==1;
+            }
         }
         fclose(fp);
     }
@@ -1615,6 +1728,7 @@ namespace ul::menu::ui {
         for(auto id:favorites)if(fprintf(fp,"%016llx\n",static_cast<unsigned long long>(id))<0)ok=false;
         if(fprintf(fp,"Dock %d\nAccent %d\nClock %d\nSounds %d\nLaunchPrefs %u\n",dock_shortcut,accent_index,int(clock_12h),int(system_sounds),static_cast<unsigned>(launch_prefs.size()))<0)ok=false;
         for(const auto &v:launch_prefs)if(fprintf(fp,"%016llx %u\n",static_cast<unsigned long long>(v.first),v.second)<0)ok=false;
+        if(fprintf(fp,"Music %d %d\nShuffle %d\n",music_volume,music_repeat_one?2:music_repeat?1:0,int(music_shuffle))<0)ok=false;
         if(fclose(fp)!=0)ok=false;
         if(ok && rename(temp.c_str(),PrefsPath())==0)return;
         remove(temp.c_str());g_MenuApplication->ShowNotification("Could not save appearance settings");
@@ -1966,7 +2080,118 @@ namespace ul::menu::ui {
         (void)r;
     }
 
-    void GlassShell::Section(int i) {setting_section=std::clamp(i,0,7);focus=0;hits.clear();transition=std::chrono::steady_clock::now();}
+    void GlassShell::Section(int i) {setting_section=std::clamp(i,0,7);focus=0;hits.clear();transition=std::chrono::steady_clock::now();if(setting_section==5){next_metrics={};ReadMetrics();ReadInternalStorage();}}
+
+    void GlassShell::ReadInternalStorage(){
+        s64 total=0,free=0;
+        if(R_SUCCEEDED(nsGetStorageSize(NcmStorageId_BuiltInUser,&total,&free))&&total>0&&free>=0&&free<=total){
+            internal_total=total;internal_free=free;
+        }else internal_total=internal_free=-1;
+    }
+    std::string GlassShell::StorageSummary(s64 total,s64 free) const{
+        if(total<=0||free<0||free>total)return "Capacity unavailable";
+        char text[96]={};
+        snprintf(text,sizeof(text),"%.1f GiB free of %.1f GiB",double(free)/1073741824.0,double(total)/1073741824.0);
+        return text;
+    }
+    namespace {
+        struct StorageSoftware {u64 id;std::string name;unsigned location;};
+        // Read documented metadata, not the opaque occupied-size ABI.
+        bool SoftwareLocation(u64 id,unsigned &location){
+            location=0;s32 count=0;
+            if(R_FAILED(nsCountApplicationContentMeta(id,&count))||count<0||count>4096)return false;
+            for(s32 offset=0;offset<count;){
+                NsApplicationContentMetaStatus metadata[32]{};
+                s32 received=0;
+                const s32 request=std::min<s32>(32,count-offset);
+                if(R_FAILED(nsListApplicationContentMetaStatus(id,offset,metadata,request,&received))||received<=0||received>request)return false;
+                for(s32 k=0;k<received;++k){
+                    const auto storage=metadata[k].storageID;
+                    if(storage==NcmStorageId_BuiltInUser)location|=1;
+                    else if(storage==NcmStorageId_SdCard)location|=2;
+                    else if(storage==NcmStorageId_GameCard)location|=4;
+                    else location|=8;
+                }
+                offset+=received;
+            }
+            return true;
+        }
+        std::string SoftwareName(u64 id){
+            auto data=std::make_unique<NsApplicationControlData>();
+            u64 actual=0;NacpLanguageEntry *lang=nullptr;
+            if(R_SUCCEEDED(nsGetApplicationControlData(NsApplicationControlSource_Storage,id,data.get(),sizeof(*data),&actual))&&actual>=sizeof(NacpStruct)&&
+                R_SUCCEEDED(nsGetApplicationDesiredLanguage(&data->nacp,&lang))&&lang&&lang->name[0]){
+                return std::string(lang->name,strnlen(lang->name,sizeof(lang->name)));
+            }
+            char text[32]={};snprintf(text,sizeof(text),"%016llX",static_cast<unsigned long long>(id));
+            return text;
+        }
+    }
+    void GlassShell::OpenStorageSoftware(bool sd){
+        if(g_GlobalSettings.IsSuspended()){
+            g_MenuApplication->ShowNotification("Close your suspended game before managing software");return;
+        }
+        const unsigned requested=sd?2u:1u;
+        const std::string heading=sd?"microSD software":"System memory software";
+        size_t page=0;
+        for(;;){
+            std::vector<StorageSoftware> titles;
+            bool partial=false;
+            for(s32 offset=0;offset<4096;){
+                NsApplicationRecord records[32]{};s32 count=0;
+                if(R_FAILED(nsListApplicationRecord(records,32,offset,&count))||count<0||count>32){partial=true;break;}
+                if(!count)break;
+                for(s32 i=0;i<count;++i){
+                    const u64 id=records[i].application_id;
+                    // Only registered user applications, never system title IDs.
+                    if(id<0x0100000000010000ULL||(id&0xFFFULL)!=0)continue;
+                    unsigned location=0;
+                    if(!SoftwareLocation(id,location)){partial=true;continue;}
+                    if(location&requested)titles.push_back({id,SoftwareName(id),location});
+                }
+                offset+=count;
+                if(offset>=4096)partial=true;
+            }
+            std::sort(titles.begin(),titles.end(),[](const auto &a,const auto &b){return a.name<b.name;});
+            if(titles.empty()){
+                g_MenuApplication->DisplayDialog(heading,partial?"Software list unavailable or incomplete. No changes made.":"No installed software found on this storage.",{"OK"},true);return;
+            }
+            constexpr size_t per=4;
+            const size_t pages=(titles.size()+per-1)/per;
+            page=std::min(page,pages-1);
+            const size_t first=page*per,last=std::min(first+per,titles.size());
+            std::vector<std::string> labels;
+            for(size_t i=first;i<last;++i)labels.push_back(titles[i].name+((titles[i].location&3)==3?" (both)":""));
+            const int listed=static_cast<int>(labels.size());
+            labels.push_back("Next page");labels.push_back("Back");
+            const int choice=g_MenuApplication->DisplayDialog(heading,
+                std::to_string(titles.size())+" titles"+(partial?" (partial list)":"")+"  |  Page "+std::to_string(page+1)+"/"+std::to_string(pages),labels,true);
+            if(choice<0||choice==listed+1)return;
+            if(choice==listed){page=(page+1)%pages;continue;}
+            if(choice>=listed)return;
+            const auto title=titles[first+static_cast<size_t>(choice)];
+            unsigned now=0;
+            if(g_GlobalSettings.IsSuspended()||!SoftwareLocation(title.id,now)||now!=title.location||!(now&requested)||(now&~3u)){
+                g_MenuApplication->DisplayDialog("Archive unavailable","Storage changed, a game is suspended, or this title includes game-card/unknown content. No changes made.",{"OK"},true);return;
+            }
+            const auto confirm=g_MenuApplication->DisplayDialog("Archive software?",
+                title.name+"\nRemove downloaded software, updates and add-on content from ALL installed locations. Save data is not selected for deletion. Redownload may be required.",
+                {"Cancel","Archive"},true);
+            if(confirm!=1)continue;
+            unsigned verified=0;
+            if(g_GlobalSettings.IsSuspended()||!SoftwareLocation(title.id,verified)||verified!=now){
+                g_MenuApplication->ShowNotification("Storage changed; archive canceled");return;
+            }
+            const auto rc=nsDeleteApplicationEntity(title.id);
+            if(R_FAILED(rc)){
+                char error[64]={};snprintf(error,sizeof(error),"Archive failed: 0x%08X",unsigned(rc));
+                g_MenuApplication->DisplayDialog("Storage",error,{"OK"},true);return;
+            }
+            next_metrics={};ReadMetrics();ReadInternalStorage();MarkListDirty();
+            g_MenuApplication->DisplayDialog("Software archived","Storage refreshed. Restart GlassNX if the library entry has not updated yet.",{"OK"},true);
+            return;
+        }
+    }
 
     std::string GlassShell::StorageText() const {
         if(free_bytes<0)return "Unavailable";
@@ -2704,10 +2929,10 @@ namespace ul::menu::ui {
                             else g_MenuApplication->ShowNotification("Could not save lock screen preference");
                         });break;
                     case 5:
-                        row("SD card",StorageText(),noop);
-                        row("Total capacity",total_bytes>0?std::to_string(total_bytes/1073741824LL)+" GiB":"Unavailable",noop);
-                        row("Refresh storage","Read card statistics",[this](){next_metrics={};ReadMetrics();});
-                        row("GlassNX Files","Browse SD card",[this](){OpenFiles();});break;
+                        row("System memory",StorageSummary(internal_total,internal_free),[this](){OpenStorageSoftware(false);});
+                        row("microSD card",StorageSummary(total_bytes,free_bytes),[this](){OpenStorageSoftware(true);});
+                        row("Refresh storage","Refresh both drives",[this](){next_metrics={};ReadMetrics();ReadInternalStorage();});
+                        row("GlassNX Files","Browse SD card (read only)",[this](){OpenFiles();});break;
                     case 6:
                         row("App Library","Browse installed homebrew",[this](){SetPage(Page::Apps);});
                         row("Manage entries","Folders and shortcuts",legacy);
@@ -2729,7 +2954,7 @@ namespace ul::menu::ui {
                             else {remove("sdmc:/glassnx/titles.tsv.tmp");g_MenuApplication->ShowNotification("Title export failed");}
                         });break;
                     case 7:
-                        row("GlassNX","Version 0.43",[](){ShowAboutDialog();});
+                        row("GlassNX",std::string("Version ")+ul::glassnx::Version,[](){ShowAboutDialog();});
                         row("Update Center","Check GitHub releases",[](){ShowUpdateCenter();});
                         row("Safe rendering",safe_mode?"Enabled":"Disabled",[this](){ToggleSafeMode();});
                         row("Enhanced GPU glass",enhanced_glass?(quality_render?"Enabled (experimental)":"Inactive in Performance"):"Disabled",[this](){ToggleEnhancedGlass();});
@@ -3216,6 +3441,15 @@ namespace ul::menu::ui {
                 } else Card(r,c.x,c.y,c.w,c.h,focus==static_cast<int>(i));
                 Label(r,c.label,c.x+25,c.y+12,37,c.w-50);
                 Label(r,c.detail,c.x+25,c.y+(settings?51:65),27,c.w-50);
+                if(settings && setting_section==5 && i<2){
+                    const s64 total=i==0?internal_total:total_bytes,free=i==0?internal_free:free_bytes;
+                    const int x=c.x+820,y=c.y+44,w=475;
+                    if(total>0&&free>=0&&free<=total){
+                        FillShape(r,{30,38,75,160},x,y,w,18,9);
+                        const int used=static_cast<int>(w*(1.0-double(free)/double(total)));
+                        if(used>0)FillShape(r,i==0?pu::ui::Color{148,183,243,255}:pu::ui::Color{148,220,197,255},x,y,used,18,std::max(1,std::min(9,used/2)));
+                    }
+                }
                 if(settings && setting_section==0 && i<2) {
                     if(focus==static_cast<int>(i))Hint(r,c.x+1010,c.y+5,290,"LRD","Adjust");
                     const int x=c.x+750,y=c.y+42,w=530;

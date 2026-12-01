@@ -1,4 +1,5 @@
 #include <ul/glassnx/Brand.hpp>
+#include <ul/man/man_Manager.hpp>
 #include <ul/man/ui/ui_MainApplication.hpp>
 #include <ul/sf/sf_PublicService.hpp>
 
@@ -26,7 +27,11 @@ namespace {
 
 }
 
-int main() {
+int main(int argc,char **argv) {
+    // The separate NRO owns the recovery operation. Never infer it from SD state.
+    const std::string path=argc>0&&argv&&argv[0]?argv[0]:"";
+    const auto slash=path.find_last_of("/\\");
+    ul::man::SetGlassRecoveryMode(path.substr(slash==std::string::npos?0:slash+1)=="GlassNXRecovery.nro");
     ul::InitializeLogging("uManager");
     UL_LOG_INFO("%s v%s",ul::glassnx::Manager,ul::glassnx::Version);
     Initialize();

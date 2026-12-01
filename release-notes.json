@@ -149,5 +149,20 @@
       "Retained existing six activity milestones, cinematic game pages and online updater."
     ],
     "limitations": "Experimental save adapter: only Super Mario Odyssey slot 1 (File1.bin), supported little-endian BYML v3 saves, and closed games. No live in-game tracking, online rarity or proof against modified saves. Initial history is imported silently. Unsupported saves and denied permissions show an error instead of awarding goals. Hardware validation required."
+  },
+  "GlassNX-v0.43.1": {
+    "title": "Recovery & Manager Refresh",
+    "changes": [
+      "Separate recovery NRO performs installation and rollback without overwriting the running Manager.",
+      "Preserve previous file during replacement and skip already restored files.",
+      "Show file-specific failure details and stage-based installation progress.",
+      "Refresh Manager panels and show all five system actions.",
+      "Added Storage preview: internal and microSD usage bars, per-drive installed software lists, and confirmed archive via NS services.",
+      "Fixed recovery diagnostic compilation and added a persistent update-errors.log.",
+      "Music preview: previous/next touch controls, repeat one/library/off and saved volume/repeat preferences.",
+      "Optional Spotify companion entry: detects a separately installed Switify NRO and launches it in full application mode with confirmation.",
+      "Added bounded shuffle queue with previous-track history, no repeats within a shuffled pass, persisted shuffle setting, and touch volume controls."
+    ],
+    "limitations": "Manual migration from older updater required. This is a safety repair preview; hardware recovery and reboot tests remain necessary. Do not install using the old in-app installer. Storage archiving is experimental; no per-game sizes, move operation, permanent deletion or save deletion. Hardware tests required. Spotify playback is handled by a separately installed unofficial player, not GlassNX; Premium and account compatibility required. No bundled client, streaming engine or in-game Spotify controls."
   }
 }

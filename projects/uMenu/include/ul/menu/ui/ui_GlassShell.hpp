@@ -5,6 +5,7 @@
 #include <memory>
 #include <SDL2/SDL_mixer.h>
 #include <ul/glassnx/FileBrowser.hpp>
+#include <ul/glassnx/MusicQueue.hpp>
 #include <ul/glassnx/AchievementJournal.hpp>
 #include <ul/glassnx/SmoAchievements.hpp>
 #include <ul/menu/ui/ui_ArtworkClient.hpp>
@@ -49,6 +50,10 @@ namespace ul::menu::ui {
         void RoundedArt(Renderer &r,const pu::sdl2::TextureHandle::Ref &t,int x,int y,int w,int h,int radius);
         void Segment(Renderer &r,int x,int y,int w,int h,const std::string &kind,const std::string &label,bool selected,std::function<void()> cb);
         std::string StorageText() const;
+        s64 internal_total=-1,internal_free=-1;
+        void ReadInternalStorage();
+        void OpenStorageSoftware(bool sd);
+        std::string StorageSummary(s64 total,s64 free) const;
         int blur = 65;
         bool motion = true;
         bool sort_name = false;
@@ -75,10 +80,18 @@ namespace ul::menu::ui {
         void ToggleSystemSounds();
         std::vector<std::string> music_tracks;
         int music_focus=0,music_current=-1,music_volume=65,music_previous_volume=MIX_MAX_VOLUME;
-        bool music_owned=false,music_repeat=false;
+        bool music_owned=false,music_repeat=false,music_repeat_one=false,music_shuffle=false;
+        bool spotify_installed=false;
+        ul::glassnx::MusicQueue music_queue;
+        std::mt19937 music_rng{static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count())};
+        void ToggleMusicShuffle();
+        void OpenSpotify();
+        void RefreshSpotify();
+        void SetMusicVolume(int value);
         void UpdateMusic();
         void ToggleMiniMusic();
         void NextMiniMusic();
+        void PreviousMiniMusic();
         void OpenAlert(int offset);
         void CycleMusicRepeat();
         Mix_Music *music_handle=nullptr;

@@ -35,6 +35,10 @@ def render(tag, commit):
     title, changes, limitations = entry(tag)
     version = tuple(map(int, TAG.fullmatch(tag).group(1).split(".")))
     install = (
+        "For v0.43.1: manually copy the complete package with the console powered off. If an update is pending, copy only the new GlassNXRecovery.nro first and restore the previous version before installing the full package. Back up the SD card. "
+        if version == (0, 43, 1) else
+        "On GlassNX v0.43.1 or later: download through Update Center, then exit Manager and open GlassNXRecovery in Homebrew Menu to install. Restart after success."
+        if version > (0, 43, 1) else
         "On GlassNX v0.41 or later: **Settings > About > Update Center > Check GitHub**. "
         "Close any suspended game, download the release, confirm installation and restart."
         if version >= (0, 42) else

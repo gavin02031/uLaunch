@@ -10,5 +10,6 @@ with zipfile.ZipFile(p) as z:
     assert sum(z.getinfo(n).file_size for n in required)<=128*1024*1024
     assert z.read(required[0])==z.read(required[-1])
     assert z.read("glassnx/BUILD.txt").startswith(b"GlassNX v")
+    assert z.read("switch/GlassNXRecovery.nro")==z.read("switch/GlassNXManager.nro")
     assert z.testzip() is None
 print("GlassNX update package validated")

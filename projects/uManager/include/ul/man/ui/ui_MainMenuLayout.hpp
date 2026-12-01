@@ -11,16 +11,16 @@ namespace ul::man::ui {
             static constexpr u32 InfoTextY = 174;
             static constexpr pu::ui::Color InfoTextColor = { 255, 255, 255, 255 };
 
-            static constexpr u32 UpdateDownloadBarY = 620;
-            static constexpr u32 UpdateDownloadBarHorizontalMargin = 240;
+            static constexpr u32 UpdateDownloadBarY = 590;
+            static constexpr u32 UpdateDownloadBarHorizontalMargin = 360;
             static constexpr u32 UpdateDownloadBarWidth = pu::ui::render::ScreenWidth - 2 * UpdateDownloadBarHorizontalMargin;
-            static constexpr u32 UpdateDownloadBarHeight = 80;
+            static constexpr u32 UpdateDownloadBarHeight = 38;
             
-            static constexpr u32 MenuY = 350;
-            static constexpr pu::ui::Color MenuColor = { 38, 47, 91, 100 };
-            static constexpr pu::ui::Color MenuFocusColor = { 111, 139, 205, 170 };
-            static constexpr u32 MenuItemCount = 4;
-            static constexpr u32 MenuItemSize = 128;
+            static constexpr u32 MenuY = 365;
+            static constexpr pu::ui::Color MenuColor = { 28, 36, 62, 125 };
+            static constexpr pu::ui::Color MenuFocusColor = { 108, 148, 214, 185 };
+            static constexpr u32 MenuItemCount = 5;
+            static constexpr u32 MenuItemSize = 96;
             static constexpr pu::ui::Color MenuItemColor = { 225, 225, 225, 255 };
 
         private:
