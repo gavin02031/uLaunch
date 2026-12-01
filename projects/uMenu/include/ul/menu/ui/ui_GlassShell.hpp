@@ -66,6 +66,7 @@ namespace ul::menu::ui {
         void ToggleLaunchFlag(unsigned flag);
         void RenderGameSettings(Renderer &r);
         bool system_sounds=false;
+        std::array<Mix_Chunk*,3> prism_sounds{};
         Mix_Chunk *prism_sound=nullptr;
         int prism_channel=-1;
         void PlayPrismSound(int kind);
@@ -73,7 +74,9 @@ namespace ul::menu::ui {
         void ToggleSystemSounds();
         std::vector<std::string> music_tracks;
         int music_focus=0,music_current=-1,music_volume=65,music_previous_volume=MIX_MAX_VOLUME;
-        bool music_owned=false;
+        bool music_owned=false,music_repeat=false;
+        void UpdateMusic();
+        void CycleMusicRepeat();
         Mix_Music *music_handle=nullptr;
         std::string music_error;
         void OpenMusic();
@@ -123,6 +126,9 @@ namespace ul::menu::ui {
         void OpenGamingActivity();
         void OpenCapture(size_t index);
         void RenderFullCapture(Renderer &r);
+        void NavigateCapture(int direction);
+        void CloseCapture();
+        bool capture_controls=true;
         void ReadHubStats();
         void OpenHubScreens();
         void LoadHubThumbnails();

@@ -75,3 +75,6 @@ Test without sys-clk, disabled service, supported API v4, and incompatible versi
 
 ## v0.39 wake regression
 Check all lock-screen labels at cold launch/manual lock, physical power sleep/wake from HOME, game page, profile, software sleep, auto sleep, disabled lock screen, suspended game, and a foreground game without HOME. Check A/touch after wake, held inputs, 12/24-hour date, custom wallpaper, notification privacy, and repeat ten sleep cycles. Record wake with slow-motion video; verify no HOME flash. Core must fall back within 900 ms if menu cannot acknowledge; no permanent sleep blocker. Install matched Core/Menu. No hardware guarantee until measured.
+
+## v0.40
+Test music with two short audio files: natural end advances, final end restores BGM, repeat wraps, pause does not advance, unsupported next track stops without repeated decode, stop/refresh/back and sleep clean up. Toggle sound cues repeatedly; verify no overlap or stale chunks after wake. Browse fullscreen screenshots across page boundaries, skip movies, hide/show controls, back and failed decode preserve selection. Verify v0.39 wake regression and full package.

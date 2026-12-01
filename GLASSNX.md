@@ -181,3 +181,6 @@ Native sys-clk API v4 bridge, with real system frequency and SoC temperature rea
 
 ## v0.39 — Lock screen recovery
 Restore registered font sizes (37/45/220), readable Unlock control and date/battery, retain optional notification previews and 12-hour clock. Core defers HOME-initiated power-button/software/auto sleep until a token-matched lock-screen render acknowledgement or a 900 ms timeout; no blocking wait in core message loop. With no running menu, sleep remains immediate. Wake re-enters lock screen without the previous HOME fade; display compositor timing remains hardware-dependent. Install matching Core and Menu from the same package. No new clock changes.
+
+## v0.40 — Everyday polish
+Music advances through the local library automatically, with optional repeat-library toggle (+), stops at end by default and restores menu music. No background playback. Navigation, confirmation and achievement sounds reuse three decoded chunks until audio teardown. Full-screen screenshot viewer supports previous/next screenshots (skips videos), hide/show controls, and returns to the correct gallery page. A failed image decode preserves the previous screenshot. Existing wake handshake, game layout, performance profiles and recovery retained. Native build and hardware testing pending.

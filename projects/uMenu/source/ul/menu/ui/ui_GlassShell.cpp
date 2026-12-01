@@ -100,17 +100,23 @@ namespace ul::menu::ui {
         Hint(r,100,965,240,"A","Change");Hint(r,370,965,220,"B","Back");
     }
     void GlassShell::ReleasePrismSound(){
-        if(!prism_sound)return;
         int hz=0,ch=0;Uint16 fmt=0;
-        if(prism_channel>=0&&Mix_QuerySpec(&hz,&fmt,&ch)&&Mix_GetChunk(prism_channel)==prism_sound)Mix_HaltChannel(prism_channel);
-        Mix_FreeChunk(prism_sound);prism_sound=nullptr;prism_channel=-1;
+        if(prism_sound&&prism_channel>=0&&Mix_QuerySpec(&hz,&fmt,&ch)&&Mix_GetChunk(prism_channel)==prism_sound)Mix_HaltChannel(prism_channel);
+        for(auto &chunk:prism_sounds){if(chunk)Mix_FreeChunk(chunk);chunk=nullptr;}
+        prism_sound=nullptr;prism_channel=-1;
     }
     void GlassShell::PlayPrismSound(int kind){
         if(!system_sounds||Conservative())return;
         int hz=0,ch=0;Uint16 fmt=0;if(!Mix_QuerySpec(&hz,&fmt,&ch))return;
-        if(prism_sound&&prism_channel>=0&&Mix_Playing(prism_channel)&&kind==0)return;
-        ReleasePrismSound();
-        // Original short synthesized tones. WAV is decoded by the existing mixer.
+        if(kind<0||kind>=static_cast<int>(prism_sounds.size()))return;
+        const bool active=prism_sound&&prism_channel>=0&&Mix_GetChunk(prism_channel)==prism_sound&&Mix_Playing(prism_channel);
+        if(active&&kind==0)return;
+        if(active)Mix_HaltChannel(prism_channel);
+        prism_channel=-1;
+        if(prism_sounds[kind]){
+            prism_sound=prism_sounds[kind];prism_channel=Mix_PlayChannel(-1,prism_sound,0);return;
+        }
+        // Decode each original cue only once per audio lifecycle.
         constexpr int rate=22050;
         const int n=kind==2?4400:kind==1?1800:950;
         std::vector<u8> wav(44+n*2,0);
@@ -127,7 +133,7 @@ namespace ul::menu::ui {
             put(44+i*2,static_cast<u16>(sample),2);
         }
         auto rw=SDL_RWFromConstMem(wav.data(),static_cast<int>(wav.size()));if(!rw)return;
-        prism_sound=Mix_LoadWAV_RW(rw,1);if(!prism_sound)return;
+        prism_sounds[kind]=Mix_LoadWAV_RW(rw,1);prism_sound=prism_sounds[kind];if(!prism_sound)return;
         prism_channel=Mix_PlayChannel(-1,prism_sound,0);
     }
     void GlassShell::ToggleSystemSounds(){
@@ -178,7 +184,20 @@ namespace ul::menu::ui {
         if(Mix_PlayMusic(music_handle,0)!=0){StopMusic(true);music_error="Unable to play this audio file";return;}
         music_error.clear();
     }
+    void GlassShell::UpdateMusic(){
+        if(!music_owned||!music_handle||Conservative()||Mix_PlayingMusic()||Mix_PausedMusic())return;
+        const int next=music_current+1;
+        if(next>=0&&next<static_cast<int>(music_tracks.size())){
+            PlayMusicTrack(next);
+            if(music_current!=next||!Mix_PlayingMusic())StopMusic(true);
+        }else if(music_repeat&&!music_tracks.empty()){
+            PlayMusicTrack(0);
+            if(!Mix_PlayingMusic())StopMusic(true);
+        }else StopMusic(true);
+    }
+    void GlassShell::CycleMusicRepeat(){music_repeat=!music_repeat;}
     void GlassShell::MusicInput(u64 down){
+        if(down&HidNpadButton_Plus){CycleMusicRepeat();return;}
         if(down&HidNpadButton_X){StopMusic(true);return;}
         if(down&HidNpadButton_Y){StopMusic(true);ScanMusic();return;}
         if(down&HidNpadButton_A){PlayMusicTrack(music_focus);return;}
@@ -196,7 +215,7 @@ namespace ul::menu::ui {
     void GlassShell::RenderMusic(Renderer &r){
         r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
         Label(r,"GlassNX Music",100,80,64,1350);
-        Label(r,"Local audio library  /  SD card",100,175,30,1300);
+        Label(r,"Local audio library  /  "+std::to_string(music_tracks.size())+" tracks",100,175,30,1300);
         Button(r,1510,90,300,80,"B  Back",false,[this](){CloseHub();});
         const int start=(music_focus/6)*6;
         for(int i=0;i<6&&start+i<static_cast<int>(music_tracks.size());++i){
@@ -208,8 +227,9 @@ namespace ul::menu::ui {
             hits.push_back({100,y,1050,97,[this,idx](){music_focus=idx;PlayMusicTrack(idx);}});
         }
         FillShape(r,{29,42,61,255},1190,250,630,650,32);
-        Glyph(r,"volume",1410,315,180);
-        Label(r,"Now playing",1230,530,45,550);
+        Glyph(r,"volume",1410,315,140);
+        Button(r,1230,475,550,62,music_repeat?"Repeat library: On":"Repeat library: Off",false,[this](){CycleMusicRepeat();});
+        Label(r,"Now playing",1230,550,37,550);
         const bool playing=music_owned&&Mix_PlayingMusic();
         Label(r,playing&&music_current>=0&&music_current<static_cast<int>(music_tracks.size())?music_tracks[music_current]:"No track playing",1230,600,37,550);
         Label(r,playing?(Mix_PausedMusic()?"Paused":"Playing"):"Stopped",1230,660,30,550);
@@ -220,7 +240,7 @@ namespace ul::menu::ui {
         Button(r,1515,800,265,75,"Stop",false,[this](){StopMusic(true);});
         if(!music_error.empty())Label(r,music_error,100,925,30,1710);
         Hint(r,100,1010,260,"A","Play / pause");Hint(r,380,1010,240,"LR","Tracks");Hint(r,640,1010,260,"X","Stop");Hint(r,920,1010,260,"Y","Refresh");
-        Label(r,"Left / Right: volume",1380,1016,27,440);
+        Label(r,"+ Repeat  /  Left-right volume",1240,1016,27,580);
     }
     bool GlassShell::Conservative() const {return safe_mode||g_GlobalSettings.IsSuspended();}
     void GlassShell::ClearMaterials(){materials.clear();material_bytes=0;surface_cache.clear();surface_bytes=0;}
@@ -872,6 +892,7 @@ namespace ul::menu::ui {
             g_MenuApplication->ShowNotification("Video playback is available in system Album (X)");return;
         }
         if(R_FAILED(capsaInitialize()))return;
+        pu::sdl2::TextureHandle::Ref next_capture;
         u64 bytes=0;
         if(R_SUCCEEDED(capsaGetAlbumFileSize(&id,&bytes))&&bytes&&bytes<=8*1024*1024){
             std::vector<u8> rgba(1280*720*4),work(static_cast<size_t>(bytes));
@@ -881,21 +902,38 @@ namespace ul::menu::ui {
                 auto tex=SDL_CreateTexture(pu::ui::render::GetMainRenderer(),SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,1280,720);
                 if(tex){
                     if(SDL_UpdateTexture(tex,nullptr,rgba.data(),1280*4)==0){
-                        SDL_SetTextureScaleMode(tex,SDL_ScaleModeLinear);full_capture=pu::sdl2::TextureHandle::New(tex);
+                        SDL_SetTextureScaleMode(tex,SDL_ScaleModeLinear);next_capture=pu::sdl2::TextureHandle::New(tex);
                     }else SDL_DestroyTexture(tex);
                 }
             }
         }
         capsaExit();
-        if(full_capture){hub_mode=11;hits.clear();touched=true;}
+        if(next_capture){full_capture=next_capture;media_focus=index;capture_controls=true;hub_mode=11;hits.clear();touched=true;}
         else g_MenuApplication->ShowNotification("Could not load full-resolution screenshot");
+    }
+    void GlassShell::CloseCapture(){
+        full_capture.reset();
+        if(media_focus/4!=hub_screen_page){hub_screen_page=media_focus/4;LoadHubThumbnails();}
+        hub_mode=8;hits.clear();touched=true;
+    }
+    void GlassShell::NavigateCapture(int direction){
+        if(direction!=1&&direction!=-1)return;
+        for(int i=static_cast<int>(media_focus)+direction;i>=0&&i<static_cast<int>(hub_screens.size());i+=direction){
+            if(hub_screens[i].content==CapsAlbumFileContents_ScreenShot){OpenCapture(static_cast<size_t>(i));return;}
+        }
     }
     void GlassShell::RenderFullCapture(Renderer &r){
         r->RenderRectangleFill({0,0,0,255},0,0,1920,1080);
         Picture(r,full_capture,0,0,1920,1080);
+        if(!capture_controls){hits.push_back({0,0,1920,1080,[this](){capture_controls=true;}});return;}
         FillShape(r,{15,23,38,215},40,40,270,65,28);
         Hint(r,58,53,230,"B","Gallery");
-        hits.push_back({40,40,270,65,[this](){full_capture.reset();hub_mode=8;hits.clear();touched=true;}});
+        hits.push_back({40,40,270,65,[this](){CloseCapture();}});
+        FillShape(r,{15,23,38,215},680,40,560,65,28);
+        Label(r,std::to_string(media_focus+1)+" / "+std::to_string(hub_screens.size())+" captures",710,56,30,500);
+        Button(r,40,930,300,85,"L  Previous",false,[this](){NavigateCapture(-1);});
+        Button(r,1580,930,300,85,"R  Next",false,[this](){NavigateCapture(1);});
+        Button(r,750,930,420,85,"A  Hide controls",false,[this](){capture_controls=false;});
     }
     void GlassShell::RenderHubScreens(Renderer &r){
         r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
@@ -1235,7 +1273,7 @@ namespace ul::menu::ui {
             else if(hub_mode==12)ReturnGamePage(3);
             else if(hub_mode==6)OpenPowerSheet();
             else if(hub_mode==8||hub_mode==9)ReturnGamePage(hub_mode==8?4:5);
-            else if(hub_mode==11){full_capture.reset();hub_mode=8;hits.clear();touched=true;}
+            else if(hub_mode==11)CloseCapture();
             else if(hub_mode==10)OpenProfileOverview();
             else CloseHub();
             return;
@@ -1255,7 +1293,12 @@ namespace ul::menu::ui {
             return;
         }
         if(hub_mode==13){MusicInput(down);return;}
-        if(hub_mode==11){return;}
+        if(hub_mode==11){
+            if(down&HidNpadButton_A)capture_controls=!capture_controls;
+            else if(down&(HidNpadButton_L|HidNpadButton_Left|HidNpadButton_StickLLeft))NavigateCapture(-1);
+            else if(down&(HidNpadButton_R|HidNpadButton_Right|HidNpadButton_StickLRight))NavigateCapture(1);
+            return;
+        }
         if(hub_mode==10){
             if(down&HidNpadButton_L&&activity_page)--activity_page;
             else if(down&HidNpadButton_R&&(activity_page+1)*6<achievement_journal.events.size())++activity_page;
@@ -2582,7 +2625,7 @@ namespace ul::menu::ui {
                             else {remove("sdmc:/glassnx/titles.tsv.tmp");g_MenuApplication->ShowNotification("Title export failed");}
                         });break;
                     case 7:
-                        row("GlassNX","Version 0.39",[](){ShowAboutDialog();});
+                        row("GlassNX","Version 0.40",[](){ShowAboutDialog();});
                         row("Backend","Based on XorTroll's uLaunch",noop);
                         row("Safe rendering",safe_mode?"Enabled":"Disabled",[this](){ToggleSafeMode();});
                         row("Enhanced GPU glass",enhanced_glass?(quality_render?"Enabled (experimental)":"Inactive in Performance"):"Disabled",[this](){ToggleEnhancedGlass();});
@@ -2780,6 +2823,7 @@ namespace ul::menu::ui {
         }
         UpdateMotion();FrameDiagnostics();ReadStatus();
         if(hub_mode==1&&hub_stats_pending)ReadHubStats();
+        if(hub_mode==13)UpdateMusic();
         if(hub_mode==1||hub_mode==2||hub_mode==8||hub_mode==9||hub_mode==10||hub_mode==11||hub_mode==12||hub_mode==13||hub_mode==14){
             if(liquid_glass.IsReady())liquid_glass.Release();
             RenderHub(r);return;
