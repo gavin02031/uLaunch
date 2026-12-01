@@ -1,0 +1,168 @@
+#include <ul/menu/ui/ui_StoreClient.hpp>
+#include <switch/crypto/sha256.h>
+#include <curl/curl.h>
+#include <json.hpp>
+#include <cstdio>
+#include <cerrno>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+namespace ul::menu::store {
+    using namespace ul::glassnx;
+    namespace {
+        using Json=nlohmann::json;
+        using namespace ul::glassnx;
+        constexpr const char *CA="sdmc:/glassnx/cacert.pem";
+        constexpr const char *Root="sdmc:/glassnx/store";
+        constexpr u64 MaxTransfer=0xffffffffULL;
+        constexpr u64 Reserve=16ULL*1024*1024;
+        std::string Path(const char *name){return std::string(Root)+"/"+name;}
+        bool Regular(const std::string &path){struct stat st{};return stat(path.c_str(),&st)==0&&S_ISREG(st.st_mode);}
+        bool MakeRoot(){return (mkdir(Root,0777)==0||errno==EEXIST)&&(mkdir(Path("downloads").c_str(),0777)==0||errno==EEXIST);}
+        bool Read(const std::string &path,size_t limit,std::string &out){
+            auto fp=fopen(path.c_str(),"rb");if(!fp)return false;
+            std::string data;char buf[4096];bool ok=true;
+            for(;;){
+                const size_t n=fread(buf,1,sizeof(buf),fp);
+                if(n>limit-data.size()){ok=false;break;}
+                data.append(buf,n);
+                if(n<sizeof(buf)){ok=!ferror(fp);break;}
+            }
+            fclose(fp);if(ok)out=std::move(data);return ok;
+        }
+        bool Save(const std::string &path,const std::string &body){
+            const auto tmp=path+".tmp",old=path+".old";
+            auto fp=fopen(tmp.c_str(),"wb");if(!fp)return false;
+            const bool wrote=fwrite(body.data(),1,body.size(),fp)==body.size(),closed=fclose(fp)==0;
+            if(!wrote||!closed){remove(tmp.c_str());return false;}
+            if(Regular(path)){
+                if(Regular(old)&&remove(old.c_str())!=0){remove(tmp.c_str());return false;}
+                if(rename(path.c_str(),old.c_str())!=0){remove(tmp.c_str());return false;}
+            }
+            if(rename(tmp.c_str(),path.c_str())!=0){
+                if(Regular(old)&&!Regular(path))rename(old.c_str(),path.c_str());
+                remove(tmp.c_str());return false;
+            }
+            remove(old.c_str());return true;
+        }
+        struct Transfer {
+            Job &job;
+            std::string body;
+            FILE *file=nullptr;
+            Sha256Context hash{};
+            u64 count=0,limit=0;
+        };
+        size_t Write(char *data,size_t size,size_t count,void *opaque){
+            auto &t=*static_cast<Transfer*>(opaque);
+            if(t.job.cancel.load()||(size&&count>SIZE_MAX/size))return 0;
+            const size_t n=size*count;
+            if(n>t.limit-t.count)return 0;
+            if(t.file){
+                if(fwrite(data,1,n,t.file)!=n)return 0;
+                sha256ContextUpdate(&t.hash,data,n);
+            }else t.body.append(data,n);
+            t.count+=n;t.job.received.store(t.count);return n;
+        }
+        int Progress(void *opaque,curl_off_t total,curl_off_t,curl_off_t,curl_off_t){
+            auto &t=*static_cast<Transfer*>(opaque);
+            if(!t.file&&total>0)t.job.total.store(static_cast<u64>(total));
+            return t.job.cancel.load()?1:0;
+        }
+        bool Request(const std::string &url,Transfer &t,std::string &message){
+            if(!StoreHttpsUrl(url)||!Regular(CA)){message="Invalid HTTPS source or missing trusted CA bundle";return false;}
+            if(R_FAILED(socketInitializeDefault())){message="Network unavailable";return false;}
+            auto c=curl_easy_init();
+            if(!c){socketExit();message="HTTPS initialization failed";return false;}
+            curl_easy_setopt(c,CURLOPT_URL,url.c_str());
+            curl_easy_setopt(c,CURLOPT_USERAGENT,"GlassNX-Store/0.45");
+            curl_easy_setopt(c,CURLOPT_CAINFO,CA);
+            curl_easy_setopt(c,CURLOPT_SSL_VERIFYPEER,1L);
+            curl_easy_setopt(c,CURLOPT_SSL_VERIFYHOST,2L);
+            curl_easy_setopt(c,CURLOPT_FOLLOWLOCATION,1L);
+            curl_easy_setopt(c,CURLOPT_MAXREDIRS,4L);
+#if LIBCURL_VERSION_NUM >= 0x075500
+            curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"https");
+            curl_easy_setopt(c,CURLOPT_REDIR_PROTOCOLS_STR,"https");
+#else
+            curl_easy_setopt(c,CURLOPT_PROTOCOLS,CURLPROTO_HTTPS);
+            curl_easy_setopt(c,CURLOPT_REDIR_PROTOCOLS,CURLPROTO_HTTPS);
+#endif
+            curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT,8L);
+            curl_easy_setopt(c,CURLOPT_TIMEOUT,t.file?1800L:25L);
+            curl_easy_setopt(c,CURLOPT_LOW_SPEED_LIMIT,128L);
+            curl_easy_setopt(c,CURLOPT_LOW_SPEED_TIME,12L);
+            curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);
+            curl_easy_setopt(c,CURLOPT_FAILONERROR,1L);
+            curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,Write);
+            curl_easy_setopt(c,CURLOPT_WRITEDATA,&t);
+            curl_easy_setopt(c,CURLOPT_NOPROGRESS,0L);
+            curl_easy_setopt(c,CURLOPT_XFERINFOFUNCTION,Progress);
+            curl_easy_setopt(c,CURLOPT_XFERINFODATA,&t);
+            const auto rc=curl_easy_perform(c);long http=0;
+            curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&http);
+            curl_easy_cleanup(c);socketExit();
+            if(t.job.cancel.load()){message="Canceled";return false;}
+            if(rc!=CURLE_OK||http!=200){message="Transfer failed ("+std::to_string(int(rc))+", HTTP "+std::to_string(http)+")";return false;}
+            return true;
+        }
+    }
+    bool LoadCatalog(StoreCatalog &out,std::string &error){
+        std::string body;
+        if(!Read(Path("catalog.json"),StoreMaxCatalogBytes,body)&&!Read(Path("catalog.json.old"),StoreMaxCatalogBytes,body)){
+            error="Add a catalog in Sources";return false;
+        }
+        return ParseStoreCatalog<Json>(body,out,error);
+    }
+    std::string SavedSource(){
+        std::string source;
+        if(!Read(Path("source.txt"),2048,source))Read(Path("source.txt.old"),2048,source);
+        return StoreHttpsUrl(source)?source:std::string{};
+    }
+    std::string DownloadPath(const StoreItem &item){return Path("downloads/")+item.id+"-"+item.sha256.substr(0,16)+".download";}
+    void Job::Run(void *arg){auto &job=*static_cast<Job*>(arg);job.Execute();job.done.store(true,std::memory_order_release);}
+    bool Job::Start(){
+        if(started)return false;
+        received=0;done=false;cancel=false;
+        if(R_FAILED(threadCreate(&thread,Run,this,nullptr,0x20000,0x2c,-2)))return false;
+        if(R_FAILED(threadStart(&thread))){threadClose(&thread);return false;}
+        started=true;return true;
+    }
+    bool Job::StartCatalog(const std::string &source){
+        if(started||!StoreHttpsUrl(source))return false;
+        catalog=true;url=source;total=0;return Start();
+    }
+    bool Job::StartDownload(const StoreItem &entry){
+        if(started||!StoreSafeId(entry.id)||!StoreHttpsUrl(entry.url))return false;
+        catalog=false;item=entry;url=entry.url;total=entry.bytes;return Start();
+    }
+    void Job::Join(){if(started){threadWaitForExit(&thread);threadClose(&thread);started=false;}}
+    void Job::Stop(){cancel=true;Join();}
+    void Job::Execute(){
+        if(!MakeRoot()){message="Cannot create Store folder";return;}
+        if(catalog){
+            Transfer t{*this};t.limit=StoreMaxCatalogBytes;
+            if(!Request(url,t,message))return;
+            StoreCatalog parsed;if(!ParseStoreCatalog<Json>(t.body,parsed,message))return;
+            if(cancel.load()){message="Canceled";return;}
+            if(!Save(Path("catalog.json"),t.body)){message="Cannot save catalog";return;}
+            if(!Save(Path("source.txt"),url)){message="Catalog saved; source URL could not be saved";success=true;return;}
+            success=true;message="Catalog refreshed";return;
+        }
+        if(!item.bytes||item.bytes>MaxTransfer){message="Files over 4 GiB are not supported in this preview";return;}
+        struct statvfs sv{};
+        if(statvfs("sdmc:/",&sv)!=0||!sv.f_frsize||static_cast<u64>(sv.f_bavail)*sv.f_frsize<item.bytes+Reserve){message="Not enough verified SD free space";return;}
+        const auto dest=DownloadPath(item),part=dest+".part";
+        struct stat st{};
+        if(stat(dest.c_str(),&st)==0){message="Destination already exists; not overwritten";return;}
+        if(stat(part.c_str(),&st)==0&&remove(part.c_str())!=0){message="Cannot clear old partial file";return;}
+        auto fp=fopen(part.c_str(),"wb");if(!fp){message="Cannot create download";return;}
+        Transfer t{*this};t.file=fp;t.limit=item.bytes;sha256ContextCreate(&t.hash);
+        const bool ok=Request(url,t,message),closed=fclose(fp)==0;
+        if(!ok||!closed||t.count!=item.bytes||cancel.load()){remove(part.c_str());if(ok)message=cancel.load()?"Canceled":"Incomplete download";return;}
+        u8 digest[32]{};sha256ContextGetHash(&t.hash,digest);
+        const char *hex="0123456789abcdef";std::string actual;
+        for(auto b:digest){actual+=hex[b>>4];actual+=hex[b&15];}
+        if(actual!=item.sha256){remove(part.c_str());message="SHA-256 mismatch; download discarded";return;}
+        if(stat(dest.c_str(),&st)==0||rename(part.c_str(),dest.c_str())!=0){remove(part.c_str());message="Cannot finalize download";return;}
+        success=true;message="Verified and saved";
+    }
+}

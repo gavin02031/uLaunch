@@ -10,6 +10,7 @@
 #include <ul/glassnx/AchievementJournal.hpp>
 #include <ul/glassnx/SmoAchievements.hpp>
 #include <ul/menu/ui/ui_ArtworkClient.hpp>
+#include <ul/menu/ui/ui_StoreClient.hpp>
 #include <ul/menu/ui/ui_LiquidGlass.hpp>
 
 namespace ul::menu::ui {
@@ -64,6 +65,25 @@ namespace ul::menu::ui {
         void RenderStorageSoftware(Renderer &r);
         void StorageInput(u64 down);
         std::string StorageSummary(s64 total,s64 free) const;
+        ul::glassnx::StoreCatalog store_catalog;
+        struct StoreQueueRow {ul::glassnx::StoreItem item;std::string status="Queued";};
+        std::vector<StoreQueueRow> store_queue;
+        std::vector<size_t> store_visible;
+        std::unique_ptr<ul::menu::store::Job> store_job;
+        int store_tab=0,store_focus=0,store_active=-1;
+        std::string store_status,store_query,store_source;
+        std::chrono::steady_clock::time_point store_started{};
+        void OpenStore();
+        void StopStoreWork();
+        void PollStore();
+        void SetStoreTab(int tab);
+        void FilterStore();
+        void StoreSource(bool edit);
+        void StoreSearch();
+        void QueueStoreItem();
+        void StartStoreDownload();
+        void StoreInput(u64 down);
+        void RenderStore(Renderer &r);
         int blur = 65;
         bool motion = true;
         bool sort_name = false;
