@@ -236,7 +236,11 @@ namespace ul::man {
         // now; no live HOME files are modified before the new journal is written.
         if(!Remove(W("last"))){ClearStage();message="Cannot clear old recovery journal";return false;}
         for(size_t k=0;k<Count;k++){
-            if(!Replace(W("stage-",k),W("new-",k))){
+            // Both names are in the same workspace. Promote the validated file
+            // by rename rather than holding a second copy of the whole ZIP.
+            const auto from=W("stage-",k),to=W("new-",k);
+            if(!Remove(to)||rename(from.c_str(),to.c_str())!=0){
+                RecordFailure("Promote verified file",to,errno);
                 ClearStage();message="Could not prepare verified update; installed files unchanged. "+Failure;return false;
             }
         }
