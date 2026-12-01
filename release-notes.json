@@ -182,7 +182,8 @@
     "changes": [
       "Native Store shell with eShop-inspired catalog navigation and a Steam-inspired Downloads view.",
       "Local or HTTPS catalog import, item details, search and session download queue.",
-      "Worker-based HTTPS transfer, progress and average speed, SD space checks and SHA-256 verification."
+      "Worker-based HTTPS transfer, progress and average speed, SD space checks and SHA-256 verification.",
+      "Live transfer history chart with recent speed and ETA, controller grid navigation, and optional Store dock shortcut."
     ],
     "limitations": "Development preview. Single catalog, session-only queue, no artwork fetching, background transfers, resume or automatic installation. Files are staged in /glassnx/store/downloads; max 4 GiB minus one byte per file. No bundled personal sources. Hardware verification required."
   }

@@ -126,6 +126,11 @@ jobs:
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include -Ilibs/json/single_include/nlohmann tests/store_catalog.cpp -o /tmp/glassnx-store-test
         /tmp/glassnx-store-test
 
+    - name: Validate transfer rate and ETA history
+      run: |
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/transfer_history.cpp -o /tmp/glassnx-transfer-test
+        /tmp/glassnx-transfer-test
+
     - name: Validate release notes
       run: python3 tools/glassnx_release_notes.py test
 

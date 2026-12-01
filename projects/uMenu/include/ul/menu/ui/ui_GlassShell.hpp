@@ -11,6 +11,7 @@
 #include <ul/glassnx/SmoAchievements.hpp>
 #include <ul/menu/ui/ui_ArtworkClient.hpp>
 #include <ul/menu/ui/ui_StoreClient.hpp>
+#include <ul/glassnx/TransferHistory.hpp>
 #include <ul/menu/ui/ui_LiquidGlass.hpp>
 
 namespace ul::menu::ui {
@@ -73,6 +74,7 @@ namespace ul::menu::ui {
         int store_tab=0,store_focus=0,store_active=-1;
         std::string store_status,store_query,store_source;
         std::chrono::steady_clock::time_point store_started{};
+        ul::glassnx::TransferHistory store_rates;
         void OpenStore();
         void StopStoreWork();
         void PollStore();

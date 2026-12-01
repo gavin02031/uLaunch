@@ -20,4 +20,4 @@ A JSON object with version: 1, name, and items. Each item has id, name, type, ve
 
 Empty catalog, malformed fields, duplicate IDs, untrusted TLS, expired link, low storage, interrupted download, checksum mismatch, cancel, restart, and update preserving local sources. Hardware testing is required before release.
 
-The bounded v1 schema parser is implemented in StoreCatalog.hpp with host tests. The storefront, networking, downloads, installation and external-site compatibility are not yet implemented. Catalog URLs are never bundled with the public release.
+v0.45 development preview: native Discover/Homebrew/My Collection/Sources/Downloads UI, one local or HTTPS JSON catalog, a session queue, HTTPS worker, SD space and SHA-256 checks, cancellation, real transfer graph and estimated remaining time. Open from Apps > Store, the + menu, or choose Store as the dock shortcut. Files are staged under /glassnx/store/downloads with .download extension; no automatic installation, artwork fetching, resume, or background downloading. Public releases contain no personal sources. External-site compatibility and Switch hardware behavior remain unverified.

@@ -451,8 +451,8 @@ namespace ul::menu::ui {
         const char *PrefsPath() {
             return g_GlobalSettings.ams_is_emummc?"sdmc:/glassnx/glassnx-emu.prefs":"sdmc:/glassnx/glassnx-sys.prefs";
         }
-        constexpr const char *DockShortcutNames[]={"Album","Search","Apps","Library","Lock","Files","Music"};
-        constexpr const char *DockShortcutIcons[]={"album","search","apps","games","lock","folder","volume"};
+        constexpr const char *DockShortcutNames[]={"Album","Search","Apps","Library","Lock","Files","Music","Store"};
+        constexpr const char *DockShortcutIcons[]={"album","search","apps","games","lock","folder","volume","apps"};
         std::string Fold(std::string v) {
             for(auto &c:v)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             return v;
@@ -1713,7 +1713,7 @@ namespace ul::menu::ui {
             theme=std::clamp(t,0,3);glass=std::clamp(g,35,85);blur=std::clamp(b,0,100);motion=m!=0;sort_name=sort!=0;
             for(unsigned i=0;i<count;i++){unsigned long long id=0;if(fscanf(fp,"%llx",&id)!=1)break;if(id)favorites.push_back(static_cast<u64>(id));}
             // Optional trailing field keeps the v1 preference format backwards compatible.
-            int shortcut=0;if(fscanf(fp," Dock %d",&shortcut)==1 && shortcut>=0&&shortcut<7)dock_shortcut=shortcut;
+            int shortcut=0;if(fscanf(fp," Dock %d",&shortcut)==1 && shortcut>=0&&shortcut<8)dock_shortcut=shortcut;
             int accent=0;if(fscanf(fp," Accent %d",&accent)==1&&accent>=0&&accent<=6)accent_index=accent;
             int clock=0;if(fscanf(fp," Clock %d",&clock)==1)clock_12h=clock==1;
             int sound=0;if(fscanf(fp," Sounds %d",&sound)==1)system_sounds=sound==1;
@@ -1801,7 +1801,7 @@ namespace ul::menu::ui {
         SavePreferences();
     }
     void GlassShell::CycleDockShortcut(){
-        dock_shortcut=(dock_shortcut+1)%7;SavePreferences();
+        dock_shortcut=(dock_shortcut+1)%8;SavePreferences();
     }
     void GlassShell::ApplySearch(const std::string &query){
         // HOME search spans all entries in the current folder; never recurse the SD card.
@@ -1962,6 +1962,7 @@ namespace ul::menu::ui {
                     case 4:g_MenuApplication->LoadMenu(MenuType::Lockscreen);break;
                     case 5:OpenFiles();break;
                     case 6:OpenMusic();break;
+                    case 7:OpenStore();break;
                     default:ShowAlbum();break;
                 }break;
             case 3:SetPage(Page::Settings);break;
@@ -2205,7 +2206,7 @@ namespace ul::menu::ui {
         auto &q=store_queue[store_focus];if(q.status=="Verified")return;
         store_job=std::make_unique<store::Job>();
         if(!store_job->StartDownload(q.item)){store_job.reset();store_status="Could not start download";return;}
-        q.status="Downloading";store_active=store_focus;store_started=std::chrono::steady_clock::now();store_status="Downloading";
+        q.status="Downloading";store_active=store_focus;store_started=std::chrono::steady_clock::now();store_rates.Reset();store_status="Downloading";
     }
     void GlassShell::StoreInput(u64 down){
         if(down&HidNpadButton_L){SetStoreTab((store_tab+4)%5);return;}
@@ -2219,14 +2220,18 @@ namespace ul::menu::ui {
         }
         const int count=store_tab==4?static_cast<int>(store_queue.size()):store_tab==3?0:static_cast<int>(store_visible.size());
         int delta=0;
-        if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))delta=-1;
-        else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))delta=1;
-        else if(down&(HidNpadButton_Left|HidNpadButton_StickLLeft))delta=-4;
-        else if(down&(HidNpadButton_Right|HidNpadButton_StickLRight))delta=4;
+        if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))delta=store_tab<3?-2:-1;
+        else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))delta=store_tab<3?2:1;
+        else if(down&(HidNpadButton_Left|HidNpadButton_StickLLeft))delta=store_tab<3?-1:-3;
+        else if(down&(HidNpadButton_Right|HidNpadButton_StickLRight))delta=store_tab<3?1:3;
         store_focus=std::clamp(store_focus+delta,0,std::max(0,count-1));
     }
     void GlassShell::RenderStore(Renderer &r){
         PollStore();
+        if(store_job&&!store_job->IsCatalog()){
+            const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-store_started).count();
+            store_rates.Update(store_job->received.load(),static_cast<u64>(std::max<decltype(ms)>(0,ms)));
+        }
         const bool downloads=store_tab==4;
         r->RenderRectangleFill(downloads?pu::ui::Color{18,28,43,255}:pu::ui::Color{37,35,48,255},0,0,1920,1080);
         FillShape(r,downloads?pu::ui::Color{37,54,77,255}:pu::ui::Color{224,118,49,255},0,0,1920,150,0);
@@ -2246,22 +2251,29 @@ namespace ul::menu::ui {
             Label(r,"Sources are stored locally, not in release packages.",490,720,29,1300);
         }else if(downloads){
             Label(r,"Downloads",470,190,54,1300);
-            Surface(r,470,275,1350,235,30,{40,65,91,240});
+            Surface(r,470,275,1350,340,30,{40,65,91,240});
             const u64 received=store_job&&!store_job->IsCatalog()?store_job->received.load():0;
             const u64 total=store_job&&!store_job->IsCatalog()?store_job->total.load():0;
-            const double sec=std::max(0.1,std::chrono::duration<double>(std::chrono::steady_clock::now()-store_started).count());
+            const auto rate=store_rates.RecentRate();
+            const auto eta=store_rates.Eta(received,total);
             const int fill=total?static_cast<int>(1250.0*double(std::min(received,total))/double(total)):0;
             Label(r,store_active>=0&&store_active<static_cast<int>(store_queue.size())?store_queue[store_active].item.name:"No active download",510,305,42,1250);
-            Label(r,total?std::to_string(received/1048576)+" / "+std::to_string((total+1048575)/1048576)+" MiB  |  "+std::to_string(static_cast<u64>(double(received)/sec/1024))+" KiB/s average":"Start a queued item to download",510,374,30,1200);
-            FillShape(r,{70,86,110,255},520,448,1250,18,9);if(fill)FillShape(r,{92,184,232,255},520,448,fill,18,9);
-            const int start=(store_focus/4)*4;
-            for(int i=0;i<4&&start+i<static_cast<int>(store_queue.size());++i){
-                const int n=start+i,y=535+i*90;const auto &q=store_queue[n];
+            Label(r,total?std::to_string(received/1048576)+" / "+std::to_string((total+1048575)/1048576)+" MiB  |  "+std::to_string(static_cast<u64>(rate/1024))+" KiB/s  |  "+(eta?std::to_string((eta+59)/60)+" min remaining":"Estimating"):"Start a queued item to download",510,374,30,1200);
+            FillShape(r,{70,86,110,255},520,435,1250,15,7);if(fill)FillShape(r,{92,184,232,255},520,435,fill,15,7);
+            FillShape(r,{25,42,63,255},520,475,1250,105,8);
+            const double peak=std::max(1.0,store_rates.Peak());
+            if(total)for(size_t i=0;i<store_rates.Count();++i){
+                const int h=static_cast<int>(95.0*store_rates.Sample(i)/peak);
+                if(h)FillShape(r,{86,174,225,255},530+static_cast<int>(i)*41,575-h,34,h,2);
+            }
+            const int start=(store_focus/3)*3;
+            for(int i=0;i<3&&start+i<static_cast<int>(store_queue.size());++i){
+                const int n=start+i,y=630+i*90;const auto &q=store_queue[n];
                 FillShape(r,n==store_focus?AccentColor({62,96,132,255}):pu::ui::Color{36,48,66,255},470,y,1350,80,16);
                 Label(r,q.item.name,500,y+20,34,880);Label(r,q.status,1440,y+22,30,340);
                 hits.push_back({470,y,1350,80,[this,n](){store_focus=n;}});
             }
-            if(store_queue.empty())Label(r,"Your download queue is empty",510,580,38,1250);
+            if(store_queue.empty())Label(r,"Your download queue is empty",510,685,38,1250);
             Button(r,470,915,580,78,"A  Start / retry",false,[this](){StartStoreDownload();});
             Button(r,1080,915,740,78,"X  Cancel transfer",false,[this](){if(store_job)store_job->cancel=true;});
         }else{
@@ -3245,7 +3257,6 @@ namespace ul::menu::ui {
             }
             for(const auto &hit:hits)if(touch.HitsRegion(hit.x,hit.y,hit.w,hit.h)) {auto action=hit.action;action();return;}
         }
-        if((down&HidNpadButton_Minus)&&page==Page::Apps){OpenStore();return;}
         if(down&HidNpadButton_Minus){StopAudioForTransition();legacy();return;}
         if(down&(HidNpadButton_ZL|HidNpadButton_ZR)){if(page==Page::Control)Back();else SetPage(Page::Control);return;}
         if((down&HidNpadButton_Plus)&&page!=Page::Apps){if(page==Page::Notifications)Back();else SetPage(Page::Notifications);return;}
@@ -3285,7 +3296,10 @@ namespace ul::menu::ui {
             }else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown)){dock_focus=0;return;}
         }
         if(page==Page::Apps&&(down&HidNpadButton_StickL)){OpenFiles();return;}
-        if(page==Page::Apps&&(down&HidNpadButton_Plus)){OpenMusic();return;}
+        if(page==Page::Apps&&(down&HidNpadButton_Plus)){
+            const auto choice=g_MenuApplication->DisplayDialog("GlassNX apps","Open a built-in application",{"Store","Music","Cancel"},true);
+            if(choice==0)OpenStore();else if(choice==1)OpenMusic();return;
+        }
         if((page==Page::Home||page==Page::Library) && (down&HidNpadButton_StickL)){if(dock_focus<0)ToggleFavorite();return;}
         if(page==Page::Settings && (down&HidNpadButton_X)){SetTheme((theme+1)%4);return;}
         if(page==Page::Settings&&setting_section==0&&focus<2&&(down&(HidNpadButton_Left|HidNpadButton_Right|HidNpadButton_StickLLeft|HidNpadButton_StickLRight))){
@@ -3538,7 +3552,7 @@ namespace ul::menu::ui {
             if(all_entries){Hint(r,70,1000,290,"Y","Clear search");Hint(r,380,1000,280,"X","Edit search");Hint(r,680,1000,220,"B","Home");Hint(r,920,1000,200,"A","Open");}
             else {Hint(r,70,1000,240,"LR","Pages");Hint(r,320,1000,190,"Y","Filter");Hint(r,520,1000,190,"X","Search");
                 if(games){Hint(r,720,1000,240,"LS","Favorite");Hint(r,980,1000,300,"A","Game page");}
-                else {Hint(r,720,1000,200,"A","Open");Hint(r,940,1000,230,"LS","Files");Hint(r,1190,1000,230,"+","Music");}
+                else {Hint(r,720,1000,200,"A","Open");Hint(r,940,1000,230,"LS","Files");Hint(r,1190,1000,300,"+","Store / Music");}
             }
             if(static_cast<int>(list.size())>capacity)Label(r,std::to_string(offset/capacity+1)+"/"+std::to_string((list.size()+capacity-1)/capacity),1720,1005,30);
         } else if(page==Page::Settings || page==Page::Control || page==Page::Notifications) {
