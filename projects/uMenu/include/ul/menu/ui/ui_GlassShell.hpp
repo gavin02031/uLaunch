@@ -85,6 +85,14 @@ namespace ul::menu::ui {
         void FilterStore();
         void StoreSource(bool edit);
         void StoreSearch();
+        bool store_detail=false;
+        ul::glassnx::StoreItem store_product;
+        pu::sdl2::TextureHandle::Ref store_cover;
+        std::string store_cover_error;
+        void OpenStoreProduct();
+        void CloseStoreProduct();
+        void LoadStoreCover();
+        void RenderStoreProduct(Renderer &r);
         void QueueStoreItem();
         void StartStoreDownload(int selected=-1);
         void StoreInput(u64 down);

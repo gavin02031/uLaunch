@@ -1,5 +1,6 @@
 #include <ul/menu/ui/ui_StoreClient.hpp>
 #include <ul/glassnx/StoreParts.hpp>
+#include <ul/glassnx/StoreArtwork.hpp>
 #include <unistd.h>
 #include <switch/crypto/sha256.h>
 #include <curl/curl.h>
@@ -182,16 +183,27 @@ namespace ul::menu::store {
     }
     bool Job::StartCatalog(const std::string &source){
         if(started||!StoreHttpsUrl(source))return false;
-        catalog=true;url=source;total=0;return Start();
+        catalog=true;artwork=false;url=source;total=0;return Start();
+    }
+    bool Job::StartArtwork(const std::string &source){
+        if(started||!StoreHttpsUrl(source))return false;
+        catalog=false;artwork=true;url=source;total=0;return Start();
     }
     bool Job::StartDownload(const StoreItem &entry){
         if(started||!StoreSafeId(entry.id)||!StoreHttpsUrl(entry.url))return false;
-        catalog=false;item=entry;url=entry.url;total=entry.bytes;return Start();
+        catalog=false;artwork=false;item=entry;url=entry.url;total=entry.bytes;return Start();
     }
     void Job::Join(){if(started){threadWaitForExit(&thread);threadClose(&thread);started=false;}}
     void Job::Stop(){cancel=true;Join();}
     void Job::Execute(){
         if(!MakeRoot()){message="Cannot create Store folder";return;}
+        if(artwork){
+            Transfer t{*this};t.limit=StoreArtworkLimit;
+            if(!Request(url,t,message))return;
+            unsigned w=0,h=0;
+            if(!StorePngDimensions(t.body,w,h)){message="Unsupported artwork (PNG up to 1280 x 720)";return;}
+            artwork_data=std::move(t.body);success=true;message="Artwork loaded";return;
+        }
         if(catalog){
             Transfer t{*this};t.limit=StoreMaxCatalogBytes;
             if(!Request(url,t,message))return;

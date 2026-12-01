@@ -11,7 +11,7 @@ namespace ul::menu::store {
     bool SaveQueue(const std::vector<ul::glassnx::StoreQueueRow> &queue);
     class Job {
         Thread thread{};
-        bool started=false,catalog=false;
+        bool started=false,catalog=false,artwork=false;
         std::string url;
         ul::glassnx::StoreItem item;
         static void Run(void *arg);
@@ -21,15 +21,18 @@ namespace ul::menu::store {
         std::atomic<bool> cancel{false},done{false};
         std::atomic<u64> received{0},total{0};
         bool success=false;
-        std::string message;
+        std::string message,artwork_data;
         Job()=default;
         Job(const Job&)=delete;
         Job& operator=(const Job&)=delete;
         ~Job(){Stop();}
         bool StartCatalog(const std::string &source);
+        bool StartArtwork(const std::string &source);
         bool StartDownload(const ul::glassnx::StoreItem &entry);
         void Stop();
         void Join();
         bool IsCatalog()const{return catalog;}
+        bool IsArtwork()const{return artwork;}
+        bool IsDownload()const{return !catalog&&!artwork;}
     };
 }

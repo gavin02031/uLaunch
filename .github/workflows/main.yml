@@ -142,6 +142,11 @@ jobs:
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/store_parts.cpp -o /tmp/glassnx-parts-test
         /tmp/glassnx-parts-test
 
+    - name: Validate Store artwork dimensions and detail wrapping
+      run: |
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/store_artwork.cpp -o /tmp/glassnx-art-test
+        /tmp/glassnx-art-test
+
     - name: Validate release notes
       run: python3 tools/glassnx_release_notes.py test
 
