@@ -142,7 +142,9 @@ namespace ul::menu::store {
                     if(t.split&&t.count%StorePartBytes==0&&!t.Close())return 0;
                 }
             }else{t.body.append(data,n);t.count+=n;}
-            t.job.received.store(t.count);return n;
+            t.job.received.store(t.count);
+            if(t.disk)t.job.network_received.store(t.count-t.resume);
+            return n;
         }
         int Progress(void *opaque,curl_off_t total,curl_off_t,curl_off_t,curl_off_t){
             auto &t=*static_cast<Transfer*>(opaque);
@@ -224,7 +226,7 @@ namespace ul::menu::store {
     void Job::Run(void *arg){auto &job=*static_cast<Job*>(arg);job.Execute();job.done.store(true,std::memory_order_release);}
     bool Job::Start(){
         if(started)return false;
-        received=0;done=false;cancel=false;rehashing=false;resumable=false;
+        received=0;network_received=0;done=false;cancel=false;rehashing=false;resumable=false;
         if(R_FAILED(threadCreate(&thread,Run,this,nullptr,0x20000,0x2c,-2)))return false;
         if(R_FAILED(threadStart(&thread))){threadClose(&thread);return false;}
         started=true;return true;
@@ -267,7 +269,7 @@ namespace ul::menu::store {
         if(Exists(dest)){
             if(split?!Directory(dest):!Regular(dest)){message="Unexpected destination type; not overwritten";return;}
             Sha256Context hash{};sha256ContextCreate(&hash);unsigned char buf[16384];u64 count=0;
-            bool good=true;
+            bool good=true;rehashing=true;
             for(u64 i=0;i<StorePartCount(item.bytes)&&good&&!cancel.load();++i){
                 const auto path=split?PartPath(dest,i):dest;
                 const auto length=StorePartLength(item.bytes,i);
@@ -283,6 +285,7 @@ namespace ul::menu::store {
                 }
                 if(fclose(fp)!=0||read!=length)good=false;
             }
+            rehashing=false;
             if(cancel.load()){message="Canceled";return;}
             success=good&&count==item.bytes&&DigestHex(hash)==item.sha256;
             message=success?"Existing download verified":"Existing download failed verification; not overwritten";

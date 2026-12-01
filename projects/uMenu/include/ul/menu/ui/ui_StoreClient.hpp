@@ -20,7 +20,7 @@ namespace ul::menu::store {
     public:
         std::atomic<bool> cancel{false},done{false},rehashing{false};
         bool resumable=false;
-        std::atomic<u64> received{0},total{0};
+        std::atomic<u64> received{0},total{0},network_received{0};
         bool success=false;
         std::string message,artwork_data;
         Job()=default;

@@ -2338,7 +2338,7 @@ namespace ul::menu::ui {
         PollStore();
         if(store_job&&store_job->IsDownload()){
             const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-store_started).count();
-            store_rates.Update(store_job->received.load(),static_cast<u64>(std::max<decltype(ms)>(0,ms)));
+            store_rates.Update(store_job->network_received.load(),static_cast<u64>(std::max<decltype(ms)>(0,ms)));
         }
         if(store_detail){RenderStoreProduct(r);return;}
         const bool downloads=store_tab==4;
@@ -2367,7 +2367,7 @@ namespace ul::menu::ui {
             const auto eta=store_rates.Eta(received,total);
             const int fill=total?static_cast<int>(1250.0*double(std::min(received,total))/double(total)):0;
             Label(r,store_active>=0&&store_active<static_cast<int>(store_queue.size())?store_queue[store_active].item.name:"No active download",510,305,42,1250);
-            Label(r,store_job&&store_job->rehashing.load()?"Checking saved partial data...":total?std::to_string(received/1048576)+" / "+std::to_string((total+1048575)/1048576)+" MiB  |  "+std::to_string(static_cast<u64>(rate/1024))+" KiB/s  |  "+(eta?std::to_string((eta+59)/60)+" min remaining":"Estimating"):"Start a queued item to download",510,374,30,1200);
+            Label(r,store_job&&store_job->rehashing.load()?"Checking saved data...":total?std::to_string(received/1048576)+" / "+std::to_string((total+1048575)/1048576)+" MiB  |  "+std::to_string(static_cast<u64>(rate/1024))+" KiB/s  |  "+(eta?std::to_string((eta+59)/60)+" min remaining":"Estimating"):"Start a queued item to download",510,374,30,1200);
             FillShape(r,{70,86,110,255},520,435,1250,15,7);if(fill)FillShape(r,{92,184,232,255},520,435,fill,15,7);
             FillShape(r,{25,42,63,255},520,475,1250,105,8);
             const double peak=std::max(1.0,store_rates.Peak());
