@@ -67,8 +67,11 @@ namespace ul::menu::ui {
         void StorageInput(u64 down);
         std::string StorageSummary(s64 total,s64 free) const;
         ul::glassnx::StoreCatalog store_catalog;
-        struct StoreQueueRow {ul::glassnx::StoreItem item;std::string status="Queued";};
-        std::vector<StoreQueueRow> store_queue;
+        std::vector<ul::glassnx::StoreQueueRow> store_queue;
+        bool store_queue_loaded=false,store_queue_ok=true,store_auto=false;
+        bool PersistStoreQueue();
+        void RemoveStoreItem();
+        void ToggleStoreQueue();
         std::vector<size_t> store_visible;
         std::unique_ptr<ul::menu::store::Job> store_job;
         int store_tab=0,store_focus=0,store_active=-1;
@@ -83,7 +86,7 @@ namespace ul::menu::ui {
         void StoreSource(bool edit);
         void StoreSearch();
         void QueueStoreItem();
-        void StartStoreDownload();
+        void StartStoreDownload(int selected=-1);
         void StoreInput(u64 down);
         void RenderStore(Renderer &r);
         int blur = 65;

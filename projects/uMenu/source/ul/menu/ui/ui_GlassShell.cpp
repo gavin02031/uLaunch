@@ -2136,23 +2136,55 @@ namespace ul::menu::ui {
     void GlassShell::OpenStore(){
         if(Conservative()){g_MenuApplication->ShowNotification("Close the game and disable Safe Mode to use Store");return;}
         CloseHub();hub_mode=16;store_tab=0;store_focus=0;store_query.clear();
+        if(!store_queue_loaded){
+            store_queue_ok=store::LoadQueue(store_queue);store_queue_loaded=true;
+        }
         store_catalog={};store_source=store::SavedSource();
-        store::LoadCatalog(store_catalog,store_status);FilterStore();hits.clear();touched=true;
+        store::LoadCatalog(store_catalog,store_status);
+        if(!store_queue_ok)store_status="Download history unreadable; existing queue file preserved";
+        FilterStore();hits.clear();touched=true;
         next_metrics={};ReadMetrics();
     }
+    bool GlassShell::PersistStoreQueue(){
+        if(!store_queue_ok)return false;
+        if(store::SaveQueue(store_queue))return true;
+        store_status="Could not save download queue";store_auto=false;return false;
+    }
+    void GlassShell::RemoveStoreItem(){
+        if(store_job||!store_queue_ok||store_focus<0||store_focus>=static_cast<int>(store_queue.size()))return;
+        if(g_MenuApplication->DisplayDialog("Remove from queue?",store_queue[store_focus].item.name+"\nDownloaded files will not be deleted.",{"Cancel","Remove"},true)!=1)return;
+        auto old=store_queue;store_queue.erase(store_queue.begin()+store_focus);
+        if(!PersistStoreQueue())store_queue=std::move(old);
+        FilterStore();
+    }
+    void GlassShell::ToggleStoreQueue(){
+        if(store_auto){store_auto=false;store_status="Queue stopped after current item";return;}
+        if(store_job||!store_queue_ok)return;
+        const int next=ul::glassnx::NextStoreItem(store_queue);
+        if(next<0){store_status="No queued downloads";return;}
+        store_auto=true;StartStoreDownload(next);
+    }
     void GlassShell::StopStoreWork(){
+        store_auto=false;
         if(!store_job)return;
         store_job->Stop();PollStore();
     }
     void GlassShell::PollStore(){
         if(!store_job||!store_job->done.load(std::memory_order_acquire))return;
         store_job->Join();store_status=store_job->message;
+        const bool advance=store_auto&&!store_job->IsCatalog()&&store_job->success;
         if(store_job->IsCatalog()){
             if(store_job->success){store_catalog={};store_source=store::SavedSource();std::string err;store::LoadCatalog(store_catalog,err);FilterStore();}
         }else if(store_active>=0&&store_active<static_cast<int>(store_queue.size())){
             store_queue[store_active].status=store_job->success?"Verified":store_job->cancel.load()?"Canceled":"Failed";
+            PersistStoreQueue();
         }
         store_active=-1;store_job.reset();next_metrics={};ReadMetrics();
+        if(advance&&store_auto&&!Conservative()){
+            const int next=ul::glassnx::NextStoreItem(store_queue);
+            if(next>=0){StartStoreDownload(next);return;}
+        }
+        store_auto=false;
     }
     void GlassShell::FilterStore(){
         store_visible.clear();
@@ -2194,25 +2226,30 @@ namespace ul::menu::ui {
         if(R_SUCCEEDED(rc)){store_query=result;store_focus=0;FilterStore();}
     }
     void GlassShell::QueueStoreItem(){
-        if(Conservative()||store_focus<0||store_focus>=static_cast<int>(store_visible.size()))return;
+        if(!store_queue_ok||Conservative()||store_focus<0||store_focus>=static_cast<int>(store_visible.size()))return;
         const auto item=store_catalog.items[store_visible[store_focus]];
         if(g_MenuApplication->DisplayDialog(item.name,item.description+"\nVersion "+item.version+"  /  "+std::to_string((item.bytes+1048575)/1048576)+" MiB\nDownloads only; no automatic installation.",{"Cancel","Add to downloads"},true)!=1)return;
-        if(store_queue.size()>=64){store_status="Download queue is full";return;}
+        if(store_queue.size()>=ul::glassnx::StoreMaxQueue){store_status="Download queue is full";return;}
         for(const auto &q:store_queue)if(q.item.id==item.id&&q.item.sha256==item.sha256){store_status="Already in downloads";SetStoreTab(4);return;}
-        store_queue.push_back({item,"Queued"});SetStoreTab(4);store_focus=static_cast<int>(store_queue.size())-1;
+        store_queue.push_back({item,"Queued"});
+        if(!PersistStoreQueue()){store_queue.pop_back();return;}
+        SetStoreTab(4);store_focus=static_cast<int>(store_queue.size())-1;
     }
-    void GlassShell::StartStoreDownload(){
-        if(store_job||Conservative()||store_focus<0||store_focus>=static_cast<int>(store_queue.size()))return;
-        auto &q=store_queue[store_focus];if(q.status=="Verified")return;
+    void GlassShell::StartStoreDownload(int selected){
+        const int index=selected>=0?selected:store_focus;
+        if(store_job||!store_queue_ok||Conservative()||index<0||index>=static_cast<int>(store_queue.size())){store_auto=false;return;}
+        auto &q=store_queue[index];if(q.status=="Verified"){store_auto=false;return;}
+        const auto old=q.status;q.status="Downloading";
+        if(!PersistStoreQueue()){q.status=old;store_auto=false;return;}
         store_job=std::make_unique<store::Job>();
-        if(!store_job->StartDownload(q.item)){store_job.reset();store_status="Could not start download";return;}
-        q.status="Downloading";store_active=store_focus;store_started=std::chrono::steady_clock::now();store_rates.Reset();store_status="Downloading";
+        if(!store_job->StartDownload(q.item)){store_job.reset();q.status="Failed";PersistStoreQueue();store_status="Could not start download";store_auto=false;return;}
+        store_active=index;store_started=std::chrono::steady_clock::now();store_rates.Reset();store_status="Downloading / verifying";
     }
     void GlassShell::StoreInput(u64 down){
         if(down&HidNpadButton_L){SetStoreTab((store_tab+4)%5);return;}
         if(down&HidNpadButton_R){SetStoreTab((store_tab+1)%5);return;}
-        if(down&HidNpadButton_X){if(store_job)store_job->cancel=true;else if(store_tab==3)StoreSource(false);return;}
-        if(down&HidNpadButton_Y){if(store_tab<3&&!store_job)StoreSearch();else if(store_tab==3&&!store_job)StoreSource(true);return;}
+        if(down&HidNpadButton_X){if(store_job){store_auto=false;store_job->cancel=true;}else if(store_tab==3)StoreSource(false);else if(store_tab==4)RemoveStoreItem();return;}
+        if(down&HidNpadButton_Y){if(store_tab<3&&!store_job)StoreSearch();else if(store_tab==3&&!store_job)StoreSource(true);else if(store_tab==4)ToggleStoreQueue();return;}
         if(down&HidNpadButton_A){
             if(store_tab==3)StoreSource(true);
             else if(store_tab==4)StartStoreDownload();
@@ -2274,8 +2311,9 @@ namespace ul::menu::ui {
                 hits.push_back({470,y,1350,80,[this,n](){store_focus=n;}});
             }
             if(store_queue.empty())Label(r,"Your download queue is empty",510,685,38,1250);
-            Button(r,470,915,580,78,"A  Start / retry",false,[this](){StartStoreDownload();});
-            Button(r,1080,915,740,78,"X  Cancel transfer",false,[this](){if(store_job)store_job->cancel=true;});
+            Button(r,470,915,435,78,"A  Start / verify",false,[this](){StartStoreDownload();});
+            Button(r,925,915,435,78,store_auto?"Y  Stop queue":"Y  Start queue",store_auto,[this](){ToggleStoreQueue();});
+            Button(r,1380,915,440,78,store_job?"X  Cancel":"X  Remove",false,[this](){if(store_job){store_auto=false;store_job->cancel=true;}else RemoveStoreItem();});
         }else{
             Label(r,store_tab==0?"Discover":store_tab==1?"Homebrew":"My Collection",470,190,55,1000);
             Button(r,1430,195,390,72,store_query.empty()?"Y  Search":store_query,false,[this](){if(!store_job)StoreSearch();});

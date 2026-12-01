@@ -131,6 +131,12 @@ jobs:
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/transfer_history.cpp -o /tmp/glassnx-transfer-test
         /tmp/glassnx-transfer-test
 
+    - name: Validate persistent Store queue
+      run: |
+        git submodule update --init libs/json
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include -Ilibs/json/single_include/nlohmann tests/store_queue.cpp -o /tmp/glassnx-store-queue-test
+        /tmp/glassnx-store-queue-test
+
     - name: Validate release notes
       run: python3 tools/glassnx_release_notes.py test
 

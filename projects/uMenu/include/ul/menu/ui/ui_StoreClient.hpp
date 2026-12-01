@@ -2,11 +2,13 @@
 #include <switch.h>
 #include <atomic>
 #include <string>
-#include <ul/glassnx/StoreCatalog.hpp>
+#include <ul/glassnx/StoreQueue.hpp>
 namespace ul::menu::store {
     bool LoadCatalog(ul::glassnx::StoreCatalog &out,std::string &error);
     std::string SavedSource();
     std::string DownloadPath(const ul::glassnx::StoreItem &item);
+    bool LoadQueue(std::vector<ul::glassnx::StoreQueueRow> &out);
+    bool SaveQueue(const std::vector<ul::glassnx::StoreQueueRow> &queue);
     class Job {
         Thread thread{};
         bool started=false,catalog=false;

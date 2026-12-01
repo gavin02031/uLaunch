@@ -118,6 +118,19 @@ namespace ul::menu::store {
         return StoreHttpsUrl(source)?source:std::string{};
     }
     std::string DownloadPath(const StoreItem &item){return Path("downloads/")+item.id+"-"+item.sha256.substr(0,16)+".download";}
+    bool LoadQueue(std::vector<StoreQueueRow> &out){
+        const auto exists=[](const StoreItem &item){return Regular(DownloadPath(item));};
+        std::string body;
+        for(const auto *name:{"queue.json","queue.json.old"}){
+            if(Read(Path(name),StoreMaxCatalogBytes,body)&&DecodeStoreQueue<Json>(body,out,exists))return true;
+        }
+        return !Regular(Path("queue.json"))&&!Regular(Path("queue.json.old"));
+    }
+    bool SaveQueue(const std::vector<StoreQueueRow> &queue){
+        if(!MakeRoot())return false;
+        const auto body=EncodeStoreQueue<Json>(queue);
+        return !body.empty()&&body.size()<=StoreMaxCatalogBytes&&Save(Path("queue.json"),body);
+    }
     void Job::Run(void *arg){auto &job=*static_cast<Job*>(arg);job.Execute();job.done.store(true,std::memory_order_release);}
     bool Job::Start(){
         if(started)return false;
@@ -148,11 +161,29 @@ namespace ul::menu::store {
             success=true;message="Catalog refreshed";return;
         }
         if(!item.bytes||item.bytes>MaxTransfer){message="Files over 4 GiB are not supported in this preview";return;}
-        struct statvfs sv{};
-        if(statvfs("sdmc:/",&sv)!=0||!sv.f_frsize||static_cast<u64>(sv.f_bavail)*sv.f_frsize<item.bytes+Reserve){message="Not enough verified SD free space";return;}
         const auto dest=DownloadPath(item),part=dest+".part";
         struct stat st{};
-        if(stat(dest.c_str(),&st)==0){message="Destination already exists; not overwritten";return;}
+        if(stat(dest.c_str(),&st)==0){
+            if(!S_ISREG(st.st_mode)||static_cast<u64>(st.st_size)!=item.bytes){message="Existing file has unexpected size; not overwritten";return;}
+            auto fp=fopen(dest.c_str(),"rb");if(!fp){message="Cannot read existing file";return;}
+            Sha256Context hash{};sha256ContextCreate(&hash);unsigned char buf[16384];u64 count=0;bool good=true;
+            while(!cancel.load()){
+                const size_t n=fread(buf,1,sizeof(buf),fp);
+                if(n>item.bytes-count){good=false;break;}
+                if(n){sha256ContextUpdate(&hash,buf,n);count+=n;received.store(count);}
+                if(n<sizeof(buf)){good=!ferror(fp);break;}
+            }
+            if(fclose(fp)!=0)good=false;
+            if(cancel.load()){message="Canceled";return;}
+            u8 digest[32]{};sha256ContextGetHash(&hash,digest);
+            const char *hex="0123456789abcdef";std::string actual;
+            for(auto b:digest){actual+=hex[b>>4];actual+=hex[b&15];}
+            success=good&&count==item.bytes&&actual==item.sha256;
+            message=success?"Existing file verified":"Existing file failed verification; not overwritten";
+            return;
+        }
+        struct statvfs sv{};
+        if(statvfs("sdmc:/",&sv)!=0||!sv.f_frsize||static_cast<u64>(sv.f_bavail)*sv.f_frsize<item.bytes+Reserve){message="Not enough verified SD free space";return;}
         if(stat(part.c_str(),&st)==0&&remove(part.c_str())!=0){message="Cannot clear old partial file";return;}
         auto fp=fopen(part.c_str(),"wb");if(!fp){message="Cannot create download";return;}
         Transfer t{*this};t.file=fp;t.limit=item.bytes;sha256ContextCreate(&t.hash);
