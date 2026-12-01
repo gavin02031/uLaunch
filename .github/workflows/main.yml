@@ -94,6 +94,9 @@ jobs:
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/achievement_journal.cpp -o /tmp/glassnx-achievement-test
         /tmp/glassnx-achievement-test
 
+    - name: Validate release notes
+      run: python3 tools/glassnx_release_notes.py test
+
     - name: Validate online update version and checksum parser
       run: |
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/release_version.cpp -o /tmp/glassnx-release-test
@@ -115,6 +118,7 @@ jobs:
       group: glassnx-release
       cancel-in-progress: false
     steps:
+    - uses: actions/checkout@v4
     - uses: actions/download-artifact@v4
       with:
         pattern: GlassNX-v*
@@ -136,6 +140,10 @@ jobs:
         tag="${filename%.zip}"
         unzip -t "$package"
         unzip -p "$package" glassnx/BUILD.txt | grep -Fx "Commit: $GITHUB_SHA"
+        python3 tools/glassnx_release_notes.py render "$tag" "$GITHUB_SHA" > release-notes.txt
+        title="$(python3 tools/glassnx_release_notes.py title "$tag")"
+        # Backfill our own old boilerplate, never replace assets or move tags.
+        python3 tools/glassnx_release_notes.py sync "$GH_REPO"
         # Never silently replace an existing version or move its tag.
         if gh release view "$tag" --json tagName,assets > existing-release.json 2>/dev/null; then
           echo "Release $tag already exists; leaving it unchanged."
@@ -148,5 +156,4 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
         fi
         sha256sum "$package" | sed 's|release-package/||' > "$package.sha256"
-        printf '%s\n' "GlassNX development build from $GITHUB_SHA." "" "Native compilation, archive validation and host smoke tests passed. Switch hardware validation is still required." "" "Download $filename directly (not Source code). For an existing compatible GlassNX installation, transfer it intact to /glassnx/update.zip and use GlassNX Manager. Keep an SD backup." > release-notes.txt
-        gh release create "$tag" "$package" "$package.sha256" --verify-tag --title "$tag" --notes-file release-notes.txt --prerelease
+        gh release create "$tag" "$package" "$package.sha256" --verify-tag --title "$title" --notes-file release-notes.txt --prerelease

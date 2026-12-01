@@ -1,0 +1,143 @@
+{
+  "GlassNX-v0.23": {
+    "title": "Native System Surfaces",
+    "changes": [
+      "Redesigned advanced settings with a touch-friendly category sidebar and Back button.",
+      "Updated Theme Studio headers, active-theme labeling and profile picker.",
+      "Fixed stale theme icon references and rounded panel edge cases."
+    ],
+    "limitations": "Existing native settings and recovery handlers are retained."
+  },
+  "GlassNX-v0.24": {
+    "title": "Hardware Feedback Polish",
+    "changes": [
+      "Fixed wallpaper scaling in advanced settings and Theme Studio.",
+      "Refined keyboard contrast, firmware labels and known utility-forwarder classification.",
+      "Added a low-storage status and simplified unavailable-clock labels."
+    ],
+    "limitations": "No new GPU targets or clock changes."
+  },
+  "GlassNX-v0.25": {
+    "title": "Game Hub & Collections",
+    "changes": [
+      "Added per-title Game Hub with artwork, title ID, Play/Resume, favorites and category controls.",
+      "Added profile collection overview and links to recent titles and favorites.",
+      "Replaced notification-clear prompt with a cancel-first confirmation."
+    ],
+    "limitations": "Collection totals are shared local records, not per-user measured playtime."
+  },
+  "GlassNX-v0.26": {
+    "title": "Native Controller Language",
+    "changes": [
+      "Replaced plain button hints with original Switch-shaped controller glyphs.",
+      "Unified controller prompts across HOME, library, settings, artwork and game pages.",
+      "Preserved touch hit regions and existing game lifecycle."
+    ],
+    "limitations": "No new GPU targets or background services."
+  },
+  "GlassNX-v0.27": {
+    "title": "System Experience",
+    "changes": [
+      "Introduced native Power Center with cancel-first restart and shutdown confirmation.",
+      "Lock screen uses the selected wallpaper or a custom lockscreen.jpg.",
+      "Added lock-screen notification preview privacy setting and refreshed unlock controls."
+    ],
+    "limitations": "Lock screen preview hiding is not authentication."
+  },
+  "GlassNX-v0.28": {
+    "title": "Performance Recovery",
+    "changes": [
+      "Made Performance rendering the default, with optional Quality mode.",
+      "Reduced shadow layers, cached translucent surfaces and skipped hidden legacy UI work.",
+      "Improved frame-time diagnostics and status polling."
+    ],
+    "limitations": "Actual FPS improvements need hardware measurements; no overclock changes."
+  },
+  "GlassNX-v0.33": {
+    "title": "Game-first Navigation",
+    "changes": [
+      "A opens individual game pages; Play or Resume launches the selected title.",
+      "Added cinematic artwork, per-user playtime, launch counts and first/last played dates.",
+      "Added per-title Album galleries and six local activity milestones.",
+      "Added Quick Play; utilities, folders and Safe Mode retain direct activation."
+    ],
+    "limitations": "Statistics and gallery access depend on Horizon permissions. Milestones are not in-game achievements."
+  },
+  "GlassNX-v0.34": {
+    "title": "Cinematic Library",
+    "changes": [
+      "Full-screen hero artwork with a reusable gradient and standalone game title.",
+      "Redesigned Play control, inline statistics and achievement badges with progress.",
+      "Reduced visual clutter and matched media and achievement pages to the cinematic library.",
+      "Skipped underlying HOME wallpaper and GPU blur on game pages."
+    ],
+    "limitations": "Album previews populate after opening the gallery; actual FPS changes are not measured."
+  },
+  "GlassNX-v0.36": {
+    "title": "Personalization & Music",
+    "changes": [
+      "Added persistent per-game quick-launch and confirmation preferences, artwork and category controls.",
+      "Introduced local Music with play/pause, track navigation and volume.",
+      "Added optional original Prism navigation, confirmation and achievement sounds.",
+      "Added per-profile persistent achievement milestones, activity timeline, observed totals and a top-three showcase.",
+      "Added fullscreen screenshots and video listing; fixed the previous journal compilation error."
+    ],
+    "limitations": "Music reads /glassnx/music; supported codecs vary. Video playback uses system Album. Achievements are local activity milestones, not game-objective detection."
+  },
+  "GlassNX-v0.37": {
+    "title": "Lock Screen & Wake",
+    "changes": [
+      "Prioritized wake messages before normal menu input and removed the prior HOME fade.",
+      "Redesigned the lock screen with a centered clock, fresh-input latch and hidden empty notification panels.",
+      "Added 12/24-hour preference support and pre-staging for software sleep."
+    ],
+    "limitations": "Hardware power-button wake timing remains unverified. Missing lock-screen labels were subsequently addressed in v0.39."
+  },
+  "GlassNX-v0.38": {
+    "title": "Performance & Control Center",
+    "changes": [
+      "Added sys-clk API v4 integration with real CPU/GPU/memory readouts and per-title power profiles.",
+      "Added Balanced and Performance presets, temperature/battery checks and explicit confirmation.",
+      "Routed delivered long-HOME events to GlassNX Control Center; retained ZL/ZR fallback."
+    ],
+    "limitations": "Requires separately installed and enabled compatible sys-clk. Does not replace Nintendo's in-game overlay; requested clocks may be capped."
+  },
+  "GlassNX-v0.39": {
+    "title": "Lock Screen Recovery",
+    "changes": [
+      "Restored registered fonts for clock, date, battery and Unlock labels.",
+      "Added a pre-sleep render acknowledgement with a 900 ms fallback to reduce stale HOME frames on wake.",
+      "Preserved notification privacy and 12/24-hour preferences."
+    ],
+    "limitations": "Install matching Core and Menu together; no guarantee of a completely flash-free wake on every device."
+  },
+  "GlassNX-v0.40": {
+    "title": "Everyday Polish",
+    "changes": [
+      "Added automatic next-track playback and optional repeat-library mode.",
+      "Cached decoded Prism sound effects to reduce redundant work.",
+      "Added fullscreen screenshot navigation, hide/show controls and correct gallery-page restoration."
+    ],
+    "limitations": "Music in this version is limited to its dedicated app. Video playback remains in system Album."
+  },
+  "GlassNX-v0.41": {
+    "title": "Online Update Center",
+    "changes": [
+      "Check for official GitHub releases from Settings > About > Update Center.",
+      "Added CA-verified HTTPS downloads, progress/cancel, byte-count and SHA-256 validation.",
+      "Integrated staged ZIP installation with existing backup and recovery tools.",
+      "Preserved existing preferences, artwork and saves through the allowlisted installer."
+    ],
+    "limitations": "Manually install v0.41 once. Restart after updating. No automatic installation; checksum is not an independent signature."
+  },
+  "GlassNX-v0.42": {
+    "title": "System Experience",
+    "changes": [
+      "Music continues across HOME, Library, game pages, Files and Settings.",
+      "Added Control Center Now Playing with play/pause, next and stop (A/Y/X).",
+      "Categorized achievement and battery alerts, and added individual notification dismissal.",
+      "Retained persistent notification history, quiet mode and online updater."
+    ],
+    "limitations": "Playback stops at native game, applet and sleep transitions. The stock in-game overlay and game-specific achievements are not replaced."
+  }
+}
