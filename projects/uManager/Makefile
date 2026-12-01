@@ -47,7 +47,7 @@ ROMFS		:=	romfs
 APP_TITLE   := GlassNX Manager
 APP_AUTHOR  := GlassNX (based on uLaunch)
 
-APP_VERSION := 0.42
+APP_VERSION := 0.43
 
 #---------------------------------------------------------------------------------
 # options for code generation

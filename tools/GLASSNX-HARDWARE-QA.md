@@ -84,3 +84,6 @@ Check current release, development preview, offline and wrong clock/CA, GitHub H
 
 ## v0.42
 Start local audio then B out of Music; navigate HOME, Library, game page, Files, Settings, Control Center, and back to Music. Check next/repeat, pause, end-of-queue and stop restore menu BGM, touch and controller navigation on the mini-player, native applet/game/sleep/legacy transitions release audio. Confirm no playback in Safe Mode/suspended state. Open/dismiss single alerts with touch and X, verify persistence after reboot, quiet and clear-all, battery/achievement categories. Verify complete OTA release via v0.41 updater and no data loss. Test performance at stock clocks.
+
+## v0.43
+Back up save first. With SMO closed, open game page and check slot 1 save result. Compare distinct moon flags and kingdom unlocks against a trusted save inspector; do not equate distinct flags with total moons deposited. Test unsupported slot, invalid CRC, denied access, no account, suspended title, Safe Mode, two accounts and sys/emu separation. First import silent; gain new threshold, close title, reopen page or Y refresh, verify one notification and timestamp persists across restart. Verify no save writes; existing Activity milestones intact. Confirm OTA package and release notes.

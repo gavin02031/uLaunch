@@ -139,5 +139,15 @@
       "Retained persistent notification history, quiet mode and online updater."
     ],
     "limitations": "Playback stops at native game, applet and sleep transitions. The stock in-game overlay and game-specific achievements are not replaced."
+  },
+  "GlassNX-v0.43": {
+    "title": "Achievement Engine 2.0 — Odyssey Preview",
+    "changes": [
+      "Added the first 12 game-specific goals for Super Mario Odyssey, based on collected Power Moon flags and kingdom unlock records.",
+      "Added bounded, read-only slot 1 save scanning for the selected Nintendo user, with CRC32 and BYML structure checks.",
+      "Added separate Moon, Kingdom and Activity views, persistent local goal records and notifications for newly observed unlocks.",
+      "Retained existing six activity milestones, cinematic game pages and online updater."
+    ],
+    "limitations": "Experimental save adapter: only Super Mario Odyssey slot 1 (File1.bin), supported little-endian BYML v3 saves, and closed games. No live in-game tracking, online rarity or proof against modified saves. Initial history is imported silently. Unsupported saves and denied permissions show an error instead of awarding goals. Hardware validation required."
   }
 }

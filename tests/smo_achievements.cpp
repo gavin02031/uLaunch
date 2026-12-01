@@ -1,6 +1,7 @@
 #include <ul/glassnx/SmoAchievements.hpp>
 #include <cassert>
 #include <cstring>
+#include <cstdlib>
 #include <unistd.h>
 using namespace ul::glassnx;
 using Bytes=std::vector<std::uint8_t>;

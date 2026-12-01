@@ -6,6 +6,7 @@
 #include <SDL2/SDL_mixer.h>
 #include <ul/glassnx/FileBrowser.hpp>
 #include <ul/glassnx/AchievementJournal.hpp>
+#include <ul/glassnx/SmoAchievements.hpp>
 #include <ul/menu/ui/ui_ArtworkClient.hpp>
 #include <ul/menu/ui/ui_LiquidGlass.hpp>
 
@@ -123,6 +124,12 @@ namespace ul::menu::ui {
         pu::sdl2::TextureHandle::Ref full_capture;
         bool EnsureAchievementJournal();
         void ObserveAchievements();
+        ul::glassnx::SmoJournal smo_journal;
+        bool smo_ready=false;
+        int achievement_tab=0;
+        std::string smo_status;
+        void ReadSmoProgress();
+        void RenderSmoGoals(Renderer &r);
         bool SaveAchievementJournal();
         const ul::glassnx::TitleProgress *HubProgress() const;
         void RenderGamingActivity(Renderer &r);

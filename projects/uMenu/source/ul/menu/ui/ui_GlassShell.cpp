@@ -576,6 +576,7 @@ namespace ul::menu::ui {
         // StopAudioForTransition still owns native applet/game/sleep teardown.
         hub_mode=0;hub_focus=0;hub_id=0;power_pending=0;hits.clear();touched=true;
         hub_stats_pending=false;hub_first_played=hub_last_played=0;
+        smo_ready=false;smo_journal={};smo_status.clear();achievement_tab=0;
         full_capture.reset();media_focus=0;
         hub_album_checked=false;hub_gradient_attempted=hub_play_attempted=false;hub_gradient.reset();hub_play_icon.reset();
         hub_stats_valid=false;hub_play_ns=hub_launches=0;hub_screens.clear();hub_thumbnails={};hub_album_partial=hub_album_available=false;hub_screen_page=0;
@@ -660,6 +661,46 @@ namespace ul::menu::ui {
         for(unsigned i=0;i<6;++i)if(newly&(1u<<i))
             g_MenuApplication->ShowNotification(std::string("Achievement unlocked: ")+ul::glassnx::AchievementDefs[i].name);
     }
+    void GlassShell::ReadSmoProgress(){
+        smo_ready=false;smo_journal={};smo_status.clear();
+        if(hub_id!=ul::glassnx::SmoTitleId)return;
+        if(!EnsureAchievementJournal()){smo_status="Profile journal unavailable";return;}
+        const auto path=achievement_path+".smo";
+        if(!smo_journal.Load(path)){smo_status="Goal journal invalid; existing file preserved";return;}
+        smo_ready=true;
+        if(Conservative()){smo_status="Close the game to scan its save";return;}
+        const auto uid=g_GlobalSettings.system_status.selected_user;
+        if(!accountUidIsValid(&uid)){smo_status="Select a Nintendo profile";return;}
+        FsSaveDataAttribute attr{};attr.application_id=hub_id;attr.uid=uid;
+        attr.save_data_type=FsSaveDataType_Account;
+        FsFileSystem save{};
+        const auto rc=fsOpenReadOnlySaveDataFileSystem(&save,FsSaveDataSpaceId_User,&attr);
+        if(R_FAILED(rc)){smo_status="Read-only save unavailable for this profile";return;}
+        FsFile file{};
+        const auto open=fsFsOpenFile(&save,"/File1.bin",FsOpenMode_Read,&file);
+        if(R_FAILED(open)){fsFsClose(&save);smo_status="Save slot 1 unavailable";return;}
+        s64 size=0;u64 actual=0;std::vector<std::uint8_t> bytes;
+        bool read=R_SUCCEEDED(fsFileGetSize(&file,&size))&&size>=32&&static_cast<u64>(size)<=ul::glassnx::SmoMaxSave;
+        if(read){
+            bytes.resize(static_cast<size_t>(size));
+            read=R_SUCCEEDED(fsFileRead(&file,0,bytes.data(),bytes.size(),0,&actual))&&actual==bytes.size();
+        }
+        fsFileClose(&file);fsFsClose(&save);
+        ul::glassnx::SmoProgress progress{};
+        if(!read||!ul::glassnx::SmoReader(bytes).Read(progress)){smo_status="Unsupported or invalid slot 1 save";return;}
+        const auto now=std::time(nullptr);
+        if(now<=0){smo_status="System time unavailable";return;}
+        auto next=smo_journal;
+        const unsigned newly=next.Observe(progress,static_cast<u64>(now));
+        if(!smo_journal.observed||next.best.moons!=smo_journal.best.moons||next.best.worlds!=smo_journal.best.worlds){
+            if(!next.Save(path)){smo_status="Could not persist goals; retry refresh";return;}
+            smo_journal=next;
+        }
+        smo_status="Slot 1 read successfully";
+        if(newly)PlayPrismSound(2);
+        for(size_t i=0;i<ul::glassnx::SmoGoals.size();++i)if(newly&(1u<<i))
+            g_MenuApplication->ShowNotification(std::string("Achievement unlocked: ")+ul::glassnx::SmoGoals[i].name);
+    }
     void GlassShell::ReadHubStats(){
         hub_stats_pending=false;hub_first_played=hub_last_played=0;
         hub_stats_valid=false;hub_play_ns=hub_launches=0;
@@ -684,6 +725,7 @@ namespace ul::menu::ui {
             }
         }
         ObserveAchievements();
+        ReadSmoProgress();
     }
     std::string GlassShell::HubDate(u64 timestamp) const{
         if(!timestamp||timestamp>253402300799ULL)return "Unavailable";
@@ -879,18 +921,26 @@ namespace ul::menu::ui {
         hits.push_back({76,650,860,252,[this](){hub_focus=4;HubAction(4);}});
         FillShape(r,achievement_focus?AccentColor({48,67,96,255}):panel,960,650,884,252,28);
         if(achievement_focus)OutlineShape(r,{225,239,255,235},960,650,884,252,28);
+        const bool smo=hub_id==ul::glassnx::SmoTitleId;
+        const int total=smo?12:6;
+        if(smo)count=smo_ready?static_cast<int>(smo_journal.Count()):0;
         Label(r,"Achievements",984,669,37,520);
-        Label(r,(hub_stats_valid||progress)?std::to_string(count)+" / 6":"Unknown",1640,680,30,175);
+        Label(r,(smo?smo_ready&&smo_journal.observed:hub_stats_valid||progress)?std::to_string(count)+" / "+std::to_string(total):"Unknown",1640,680,30,175);
         FillShape(r,{65,78,99,255},984,730,836,9,4);
-        if(count)FillShape(r,{110,207,162,255},984,730,836*count/6,9,4);
+        if(count)FillShape(r,{110,207,162,255},984,730,836*count/total,9,4);
         for(int i=0;i<6;++i){
             const int x=984+i*140;
-            const bool done=(progress&&progress->unlocked[i])||(hub_stats_valid&&earned[i]);
+            const bool done=smo?(smo_ready&&smo_journal.unlocked[i]):(progress&&progress->unlocked[i])||(hub_stats_valid&&earned[i]);
             FillShape(r,done?pu::ui::Color{69,103,91,255}:pu::ui::Color{43,55,74,255},x,760,118,82,18);
             Glyph(r,done?"star":"lock",x+37,778,44);
         }
         std::string next="All local milestones earned";
         for(unsigned i=0;i<6;++i)if(!((progress&&progress->unlocked[i])||(hub_stats_valid&&earned[i]))){next=std::string("Next: ")+ul::glassnx::AchievementDefs[i].name;break;}
+        if(smo){
+            next="Odyssey goals  /  Slot 1";
+            if(smo_ready&&smo_journal.observed){next="All Odyssey goals earned";for(size_t i=0;i<ul::glassnx::SmoGoals.size();++i)if(!smo_journal.unlocked[i]){next=std::string("Next: ")+ul::glassnx::SmoGoals[i].name;break;}}
+            else if(!smo_status.empty())next=smo_status;
+        }
         Label(r,next,984,858,27,820);
         hits.push_back({960,650,884,252,[this](){hub_focus=5;HubAction(5);}});
         const auto compact=[&](int i,int x,int w,const std::string &title){
@@ -988,13 +1038,41 @@ namespace ul::menu::ui {
         Button(r,155,899,490,70,"X  Open system Album",false,[this](){CloseHub();ShowAlbum();});
         Hint(r,665,915,240,"A","View");
     }
+    void GlassShell::RenderSmoGoals(Renderer &r){
+        r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
+        Label(r,"Odyssey achievements",155,100,64,1250);
+        Label(r,"Save-based goals  /  Slot 1  /  Local profile",155,192,30,1450);
+        Button(r,1490,112,275,82,"B  Back",false,[this](){ReturnGamePage(5);});
+        const char *tabs[]={"Moons","Kingdoms","Activity"};
+        for(int i=0;i<3;++i)Button(r,155+i*400,255,375,68,tabs[i],achievement_tab==i,[this,i](){achievement_tab=i;});
+        const bool known=smo_ready&&smo_journal.observed;
+        Label(r,known?std::to_string(smo_journal.Count())+" / 12 earned  |  "+std::to_string(smo_journal.best.moons)+" distinct moons observed":"Progress not yet observed",155,350,37,1520);
+        for(int i=0;i<6;++i){
+            const size_t n=static_cast<size_t>(achievement_tab*6+i);
+            const auto &goal=ul::glassnx::SmoGoals[n];
+            const bool done=known&&smo_journal.unlocked[n]!=0;
+            const int x=155+(i%3)*540,y=420+(i/3)*202;
+            FillShape(r,done?pu::ui::Color{44,77,66,255}:pu::ui::Color{29,42,61,255},x,y,510,178,24);
+            Glyph(r,done?"star":"lock",x+25,y+23,58);
+            Label(r,goal.name,x+100,y+14,37,385);
+            Label(r,goal.description,x+100,y+65,27,385);
+            std::string value=known?(goal.world?"Locked":std::to_string(std::min(smo_journal.best.moons,goal.target))+" / "+std::to_string(goal.target)):"Unknown";
+            if(done)value="Seen "+HubDate(smo_journal.unlocked[n]);
+            Label(r,value,x+100,y+119,27,385);
+        }
+        Label(r,smo_status.empty()?"No save scan yet":smo_status,155,850,30,1500);
+        Label(r,"Read-only save scan; progress updates after closing the game.",155,900,27,1500);
+        Hint(r,155,970,240,"B","Back");Hint(r,420,970,350,"Y","Refresh");Hint(r,800,970,340,"LR","Tabs");
+    }
     void GlassShell::RenderHubMilestones(Renderer &r){
+        if(hub_id==ul::glassnx::SmoTitleId&&achievement_tab<2){RenderSmoGoals(r);return;}
         r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
         Label(r,"Achievements",155,123,64,1100);
         const int idx=HubEntry();if(idx<0){CloseHub();return;}
         Label(r,DisplayName(static_cast<u32>(idx)),155,210,37,1150);
         Button(r,1490,112,275,82,"B  Back",false,[this](){ReturnGamePage(5);});
         Label(r,"GlassNX activity milestones  /  Not in-game achievements",155,275,30,1520);
+        if(hub_id==ul::glassnx::SmoTitleId)Button(r,1185,250,580,70,"L  Odyssey goals",false,[this](){achievement_tab=1;});
         const char *names[]={"First launch","Regular player","Dedicated player","First hour","Ten hours","Fifty hours"};
         const char *descs[]={"Launch once","Launch 5 times","Launch 20 times","Play for 1 hour","Play for 10 hours","Play for 50 hours"};
         const auto hours=hub_play_ns/3600000000000ULL;
@@ -1240,7 +1318,7 @@ namespace ul::menu::ui {
         }
         if(hub_mode==7){if(action<7)ApplyAccent(action);else ToggleClockFormat();return;}
         if(hub_mode==1&&action==4){OpenHubScreens();return;}
-        if(hub_mode==1&&action==5){hub_mode=9;hub_focus=0;hits.clear();touched=true;return;}
+        if(hub_mode==1&&action==5){hub_mode=9;hub_focus=0;achievement_tab=0;hits.clear();touched=true;return;}
         if(hub_mode==5){
             if(action==0){CloseHub();return;}
             if(action==1){CloseHub();SleepSystem();return;}
@@ -1341,7 +1419,11 @@ namespace ul::menu::ui {
             else if(down&HidNpadButton_R&&(hub_screen_page+1)*4<hub_screens.size()){++hub_screen_page;media_focus=hub_screen_page*4;LoadHubThumbnails();}
             return;
         }
-        if(hub_mode==9){if(down&HidNpadButton_Y)ReadHubStats();return;}
+        if(hub_mode==9){
+            if(down&HidNpadButton_Y)ReadHubStats();
+            else if(hub_id==ul::glassnx::SmoTitleId){if(down&HidNpadButton_L)achievement_tab=(achievement_tab+2)%3;else if(down&HidNpadButton_R)achievement_tab=(achievement_tab+1)%3;}
+            return;
+        }
         if(hub_mode==1){
             if(down&HidNpadButton_Y){ReadHubStats();return;}
             // Focus order follows the visual grid: Play, Favorite, Screenshots,
@@ -2647,7 +2729,7 @@ namespace ul::menu::ui {
                             else {remove("sdmc:/glassnx/titles.tsv.tmp");g_MenuApplication->ShowNotification("Title export failed");}
                         });break;
                     case 7:
-                        row("GlassNX","Version 0.42",[](){ShowAboutDialog();});
+                        row("GlassNX","Version 0.43",[](){ShowAboutDialog();});
                         row("Update Center","Check GitHub releases",[](){ShowUpdateCenter();});
                         row("Safe rendering",safe_mode?"Enabled":"Disabled",[this](){ToggleSafeMode();});
                         row("Enhanced GPU glass",enhanced_glass?(quality_render?"Enabled (experimental)":"Inactive in Performance"):"Disabled",[this](){ToggleEnhancedGlass();});
