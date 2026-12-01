@@ -369,7 +369,7 @@ namespace {
         if(g_SleepToken)return;
         if(!IsMenuRunning()){appletStartSleepSequence(true);return;}
         g_SleepToken=armGetSystemTick();if(!g_SleepToken)g_SleepToken=1;
-        g_SleepDeadline=armGetSystemTick()+armNsToTicks(900000000ULL);
+        g_SleepDeadline=armGetSystemTick()+armNsToTicks(1500000000ULL);
         g_SleepScreenReady=false;
         ul::smi::MenuMessageContext msg{};
         msg.msg=ul::smi::MenuMessage::PrepareSleepScreen;
@@ -379,6 +379,7 @@ namespace {
     void CompletePendingSleep(){
         if(!g_SleepToken)return;
         if(!g_SleepScreenReady&&IsMenuRunning()&&armGetSystemTick()<g_SleepDeadline)return;
+        if(!g_SleepScreenReady&&IsMenuRunning())UL_LOG_WARN("GlassNX sleep screen acknowledgement timed out");
         g_SleepToken=0;g_SleepDeadline=0;g_SleepScreenReady=false;
         appletStartSleepSequence(true);
     }
@@ -728,6 +729,7 @@ namespace {
                     break;
                 }
                 case ul::system::AppletMessage::FinishedSleepSequence: {
+                    g_SleepToken=0;g_SleepDeadline=0;g_SleepScreenReady=false;
                     if(IsMenuRunning()) {
                         PushSimpleMenuMessage(ul::smi::MenuMessage::FinishedSleep);
                     }

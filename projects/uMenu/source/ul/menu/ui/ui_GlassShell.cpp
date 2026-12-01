@@ -680,6 +680,7 @@ namespace ul::menu::ui {
     }
     void GlassShell::CloseHub(){
         if(!hub_mode)return;
+        if(hub_mode==15){storage_titles.clear();storage_all_titles.clear();storage_focus=0;}
         // Keep the local player alive when navigating within the HOME shell.
         // StopAudioForTransition still owns native applet/game/sleep teardown.
         hub_mode=0;hub_focus=0;hub_id=0;power_pending=0;hits.clear();touched=true;
@@ -1501,6 +1502,7 @@ namespace ul::menu::ui {
             return;
         }
         if(hub_mode==13){MusicInput(down);return;}
+        if(hub_mode==15){StorageInput(down);return;}
         if(hub_mode==11){
             if(down&HidNpadButton_A)capture_controls=!capture_controls;
             else if(down&(HidNpadButton_L|HidNpadButton_Left|HidNpadButton_StickLLeft))NavigateCapture(-1);
@@ -1570,6 +1572,7 @@ namespace ul::menu::ui {
         if(hub_mode==12){RenderGameSettings(r);return;}
         if(hub_mode==13){RenderMusic(r);return;}
         if(hub_mode==14){RenderClockPanel(r);return;}
+        if(hub_mode==15){RenderStorageSoftware(r);return;}
         if(hub_mode!=2){r->RenderRectangleFill({11,19,42,145},0,0,1920,1080);
         Surface(r,95,80,1730,920,48,{23,34,61,232});}
         const auto row=[&](int i,const std::string &label,const std::string &detail){
@@ -2095,7 +2098,6 @@ namespace ul::menu::ui {
         return text;
     }
     namespace {
-        struct StorageSoftware {u64 id;std::string name;unsigned location;};
         // Read documented metadata, not the opaque occupied-size ABI.
         bool SoftwareLocation(u64 id,unsigned &location){
             location=0;s32 count=0;
@@ -2128,69 +2130,113 @@ namespace ul::menu::ui {
         }
     }
     void GlassShell::OpenStorageSoftware(bool sd){
-        if(g_GlobalSettings.IsSuspended()){
-            g_MenuApplication->ShowNotification("Close your suspended game before managing software");return;
+        if(Conservative()){
+            g_MenuApplication->ShowNotification("Close the game and disable Safe Mode before managing storage");return;
         }
-        const unsigned requested=sd?2u:1u;
-        const std::string heading=sd?"microSD software":"System memory software";
-        size_t page=0;
-        for(;;){
-            std::vector<StorageSoftware> titles;
-            bool partial=false;
-            for(s32 offset=0;offset<4096;){
-                NsApplicationRecord records[32]{};s32 count=0;
-                if(R_FAILED(nsListApplicationRecord(records,32,offset,&count))||count<0||count>32){partial=true;break;}
-                if(!count)break;
-                for(s32 i=0;i<count;++i){
-                    const u64 id=records[i].application_id;
-                    // Only registered user applications, never system title IDs.
-                    if(id<0x0100000000010000ULL||(id&0xFFFULL)!=0)continue;
-                    unsigned location=0;
-                    if(!SoftwareLocation(id,location)){partial=true;continue;}
-                    if(location&requested)titles.push_back({id,SoftwareName(id),location});
-                }
-                offset+=count;
-                if(offset>=4096)partial=true;
+        CloseHub();hub_mode=15;storage_sd=sd;storage_focus=0;hits.clear();touched=true;
+        RefreshStorageSoftware();
+    }
+    void GlassShell::FilterStorageSoftware(u64 previous){
+        storage_titles=ul::glassnx::FilterStorage(storage_all_titles,storage_sd);
+        storage_focus=ul::glassnx::StorageSelection(storage_titles,previous,storage_focus);
+    }
+    void GlassShell::SwitchStorageDrive(bool sd){
+        if(storage_sd==sd)return;
+        const u64 selected=storage_focus>=0&&storage_focus<static_cast<int>(storage_titles.size())?storage_titles[storage_focus].id:0;
+        storage_sd=sd;storage_focus=0;FilterStorageSoftware(selected);
+        hits.clear();touched=true;
+    }
+    void GlassShell::RefreshStorageSoftware(){
+        const u64 selected=storage_focus>=0&&storage_focus<static_cast<int>(storage_titles.size())?storage_titles[storage_focus].id:0;
+        storage_titles.clear();storage_all_titles.clear();storage_partial=false;
+        if(Conservative()){storage_partial=true;storage_focus=0;return;}
+        for(s32 offset=0;offset<4096;){
+            NsApplicationRecord records[32]{};s32 count=0;
+            if(R_FAILED(nsListApplicationRecord(records,32,offset,&count))||count<0||count>32){storage_partial=true;break;}
+            if(!count)break;
+            for(s32 i=0;i<count;++i){
+                const u64 id=records[i].application_id;
+                if(id<0x0100000000010000ULL||(id&0xFFFULL)!=0)continue;
+                unsigned location=0;
+                if(!SoftwareLocation(id,location)){storage_partial=true;continue;}
+                if(location&3u)storage_all_titles.push_back({id,SoftwareName(id),location});
             }
-            std::sort(titles.begin(),titles.end(),[](const auto &a,const auto &b){return a.name<b.name;});
-            if(titles.empty()){
-                g_MenuApplication->DisplayDialog(heading,partial?"Software list unavailable or incomplete. No changes made.":"No installed software found on this storage.",{"OK"},true);return;
-            }
-            constexpr size_t per=4;
-            const size_t pages=(titles.size()+per-1)/per;
-            page=std::min(page,pages-1);
-            const size_t first=page*per,last=std::min(first+per,titles.size());
-            std::vector<std::string> labels;
-            for(size_t i=first;i<last;++i)labels.push_back(titles[i].name+((titles[i].location&3)==3?" (both)":""));
-            const int listed=static_cast<int>(labels.size());
-            labels.push_back("Next page");labels.push_back("Back");
-            const int choice=g_MenuApplication->DisplayDialog(heading,
-                std::to_string(titles.size())+" titles"+(partial?" (partial list)":"")+"  |  Page "+std::to_string(page+1)+"/"+std::to_string(pages),labels,true);
-            if(choice<0||choice==listed+1)return;
-            if(choice==listed){page=(page+1)%pages;continue;}
-            if(choice>=listed)return;
-            const auto title=titles[first+static_cast<size_t>(choice)];
-            unsigned now=0;
-            if(g_GlobalSettings.IsSuspended()||!SoftwareLocation(title.id,now)||now!=title.location||!(now&requested)||(now&~3u)){
-                g_MenuApplication->DisplayDialog("Archive unavailable","Storage changed, a game is suspended, or this title includes game-card/unknown content. No changes made.",{"OK"},true);return;
-            }
-            const auto confirm=g_MenuApplication->DisplayDialog("Archive software?",
-                title.name+"\nRemove downloaded software, updates and add-on content from ALL installed locations. Save data is not selected for deletion. Redownload may be required.",
-                {"Cancel","Archive"},true);
-            if(confirm!=1)continue;
-            unsigned verified=0;
-            if(g_GlobalSettings.IsSuspended()||!SoftwareLocation(title.id,verified)||verified!=now){
-                g_MenuApplication->ShowNotification("Storage changed; archive canceled");return;
-            }
-            const auto rc=nsDeleteApplicationEntity(title.id);
-            if(R_FAILED(rc)){
-                char error[64]={};snprintf(error,sizeof(error),"Archive failed: 0x%08X",unsigned(rc));
-                g_MenuApplication->DisplayDialog("Storage",error,{"OK"},true);return;
-            }
-            next_metrics={};ReadMetrics();ReadInternalStorage();MarkListDirty();
-            g_MenuApplication->DisplayDialog("Software archived","Storage refreshed. Restart GlassNX if the library entry has not updated yet.",{"OK"},true);
-            return;
+            offset+=count;if(offset>=4096)storage_partial=true;
         }
+        ul::glassnx::SortStorage(storage_all_titles);
+        FilterStorageSoftware(selected);
+        next_metrics={};ReadMetrics();ReadInternalStorage();
+    }
+    void GlassShell::ArchiveStorageSoftware(){
+        if(Conservative()||storage_focus<0||storage_focus>=static_cast<int>(storage_titles.size()))return;
+        const auto title=storage_titles[storage_focus];
+        unsigned now=0;
+        if(!SoftwareLocation(title.id,now)||now!=title.location||!ul::glassnx::CanArchiveStorage(now,storage_sd)){
+            g_MenuApplication->DisplayDialog("Archive unavailable","Storage changed, or this title includes game-card/unknown content. No changes made.",{"OK"},true);
+            RefreshStorageSoftware();return;
+        }
+        const auto confirm=g_MenuApplication->DisplayDialog("Archive software?",
+            title.name+"\nRemove downloaded software, updates and add-on content from ALL installed locations. Save data is not selected for deletion. Redownload may be required.",
+            {"Cancel","Archive"},true);
+        if(confirm!=1)return;
+        unsigned verified=0;
+        if(Conservative()||!SoftwareLocation(title.id,verified)||verified!=now){
+            g_MenuApplication->ShowNotification("Storage changed; archive canceled");RefreshStorageSoftware();return;
+        }
+        const auto rc=nsDeleteApplicationEntity(title.id);
+        if(R_FAILED(rc)){
+            char error[64]={};snprintf(error,sizeof(error),"Archive failed: 0x%08X",unsigned(rc));
+            g_MenuApplication->DisplayDialog("Storage",error,{"OK"},true);return;
+        }
+        MarkListDirty();RefreshStorageSoftware();
+        g_MenuApplication->ShowNotification("Software archived. Save data was not selected for deletion.");
+    }
+    void GlassShell::StorageInput(u64 down){
+        if(down&HidNpadButton_Y){RefreshStorageSoftware();return;}
+        if(down&HidNpadButton_ZL){SwitchStorageDrive(false);return;}
+        if(down&HidNpadButton_ZR){SwitchStorageDrive(true);return;}
+        if(storage_titles.empty())return;
+        if(down&HidNpadButton_A){ArchiveStorageSoftware();return;}
+        int step=0;
+        if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))step=-1;
+        else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))step=1;
+        else if(down&HidNpadButton_L)step=-5;
+        else if(down&HidNpadButton_R)step=5;
+        storage_focus=std::clamp(storage_focus+step,0,static_cast<int>(storage_titles.size())-1);
+    }
+    void GlassShell::RenderStorageSoftware(Renderer &r){
+        r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
+        Label(r,"Storage management",100,65,62,1300);
+        Button(r,1510,80,300,80,"B  Back",false,[this](){CloseHub();});
+        Button(r,100,165,550,76,"System memory",!storage_sd,[this](){SwitchStorageDrive(false);});
+        Button(r,670,165,550,76,"microSD card",storage_sd,[this](){SwitchStorageDrive(true);});
+        Button(r,1240,165,570,76,"Y  Refresh",false,[this](){RefreshStorageSoftware();});
+        const s64 total=storage_sd?total_bytes:internal_total,free=storage_sd?free_bytes:internal_free;
+        Surface(r,100,265,1720,150,28,{42,61,88,210});
+        Label(r,StorageSummary(total,free),140,285,39,1580);
+        FillShape(r,{72,85,108,255},140,360,1640,16,8);
+        if(total>0&&free>=0&&free<=total){
+            const int used=static_cast<int>(1640.0*double(total-free)/double(total));
+            if(used>0)FillShape(r,AccentColor({115,163,235,255}),140,360,used,16,8);
+        }
+        Label(r,std::to_string(storage_titles.size())+" installed titles"+(storage_partial?"  /  Partial scan":""),100,438,34,1120);
+        if(!storage_titles.empty())Label(r,"Page "+std::to_string(storage_focus/5+1)+" / "+std::to_string((storage_titles.size()+4)/5),1570,438,30,450,true);
+        if(storage_titles.empty())Label(r,storage_partial?"Storage list incomplete. Press Y to retry.":"No software installed on this drive.",100,570,40,1600);
+        const int start=(storage_focus/5)*5;
+        for(int i=0;i<5&&start+i<static_cast<int>(storage_titles.size());++i){
+            const auto idx=start+i;const auto &title=storage_titles[idx];const int y=495+i*90;
+            FillShape(r,idx==storage_focus?AccentColor({54,84,124,255}):pu::ui::Color{29,42,61,255},100,y,1720,80,20);
+            if(idx==storage_focus)OutlineShape(r,{225,239,255,235},100,y,1720,80,20);
+            Label(r,title.name,130,y+20,34,1120);
+            Label(r,(title.location&~3u)?"Restricted":(title.location&3)==3?"Both drives":storage_sd?"microSD":"System",1330,y+22,30,440);
+            hits.push_back({100,y,1720,80,[this,idx](){storage_focus=idx;}});
+        }
+        const bool allowed=!Conservative()&&storage_focus>=0&&storage_focus<static_cast<int>(storage_titles.size())&&ul::glassnx::CanArchiveStorage(storage_titles[storage_focus].location,storage_sd);
+        if(allowed)Button(r,1300,950,510,80,"A  Archive selected",false,[this](){ArchiveStorageSoftware();});
+        else Label(r,"Archive unavailable",1555,975,30,500,true);
+        Button(r,100,950,275,80,"L  Previous",false,[this](){StorageInput(HidNpadButton_L);});
+        Button(r,395,950,275,80,"R  Next",false,[this](){StorageInput(HidNpadButton_R);});
+        Label(r,"ZL/ZR: Drive",700,980,29,540);
     }
 
     std::string GlassShell::StorageText() const {
@@ -3157,7 +3203,7 @@ namespace ul::menu::ui {
         UpdateMotion();FrameDiagnostics();ReadStatus();
         if(hub_mode==1&&hub_stats_pending)ReadHubStats();
         if(music_owned)UpdateMusic();
-        if(hub_mode==1||hub_mode==2||hub_mode==8||hub_mode==9||hub_mode==10||hub_mode==11||hub_mode==12||hub_mode==13||hub_mode==14){
+        if(hub_mode==1||hub_mode==2||hub_mode==8||hub_mode==9||hub_mode==10||hub_mode==11||hub_mode==12||hub_mode==13||hub_mode==14||hub_mode==15){
             if(liquid_glass.IsReady())liquid_glass.Release();
             RenderHub(r);return;
         }

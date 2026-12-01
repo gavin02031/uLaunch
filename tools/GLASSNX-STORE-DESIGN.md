@@ -20,4 +20,4 @@ A JSON object with version: 1, name, and items. Each item has id, name, type, ve
 
 Empty catalog, malformed fields, duplicate IDs, untrusted TLS, expired link, low storage, interrupted download, checksum mismatch, cancel, restart, and update preserving local sources. Hardware testing is required before release.
 
-This document is a design only; not an implemented store or verified compatibility with any external website.
+The bounded v1 schema parser is implemented in StoreCatalog.hpp with host tests. The storefront, networking, downloads, installation and external-site compatibility are not yet implemented. Catalog URLs are never bundled with the public release.

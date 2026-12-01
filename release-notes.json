@@ -164,5 +164,17 @@
       "Added bounded shuffle queue with previous-track history, no repeats within a shuffled pass, persisted shuffle setting, and touch volume controls."
     ],
     "limitations": "Manual migration from older updater required. This is a safety repair preview; hardware recovery and reboot tests remain necessary. Do not install using the old in-app installer. Storage archiving is experimental; no per-game sizes, move operation, permanent deletion or save deletion. Hardware tests required. Spotify playback is handled by a separately installed unofficial player, not GlassNX; Premium and account compatibility required. No bundled client, streaming engine or in-game Spotify controls."
+  },
+  "GlassNX-v0.44": {
+    "title": "System Experience & Storage",
+    "changes": [
+      "Keep the prepared lock screen across sleep and rearm unlock input after wake.",
+      "Guard the pre-sleep lock screen against accidental unlocks; log sleep acknowledgement timeouts.",
+      "Release local audio before mixer reinitialization to reduce wake-related audio faults.",
+      "Replaced paginated storage dialogs with a native full-screen two-drive browser, live capacity bars, controller and touch navigation, refresh, and explicit archive confirmation.",
+      "Scan registered storage titles once, switch drives without repeating system queries, preserve selected title when possible, and add touch page controls plus restricted archive state.",
+      "Validate update ZIP in a separate staging area before retiring the previous rollback; verify release marker and conservative SD backup capacity."
+    ],
+    "limitations": "Wake and storage archive behavior still require Switch hardware verification. Install matching Core and Menu. Software sizes, modern move operation and save deletion are not implemented. Prior rollback is retained during preflight, but replaced after preflight succeeds; physical interrupted-install testing remains required."
   }
 }

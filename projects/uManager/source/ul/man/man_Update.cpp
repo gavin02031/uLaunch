@@ -5,6 +5,9 @@
 #include <cerrno>
 #include <cstdio>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <ul/glassnx/UpdatePreflight.hpp>
+#include <algorithm>
 
 namespace ul::man {
     namespace {
@@ -105,7 +108,11 @@ namespace ul::man {
             w.crc=crc32(w.crc,static_cast<const Bytef*>(data),static_cast<uInt>(n));
             w.bytes+=n;return n;
         }
-        bool Stage(std::string &message){
+        void ClearStage(){
+            for(size_t k=0;k<Count;k++)Remove(W("stage-",k));
+        }
+        bool Stage(std::string &message,uint64_t &largest){
+            ClearStage();largest=0;
             auto z=zip_open(Package,0,'r');
             if(!z){message="Cannot open /glassnx/update.zip";return false;}
             unsigned seen=0;uint64_t total=0;bool ok=true;
@@ -119,22 +126,24 @@ namespace ul::man {
                     if(seen&(1u<<k)){ok=false;break;}
                     const auto size=zip_entry_size(z);
                     if(zip_entry_isdir(z)||size==0||size>64ULL*1024*1024||total+size>128ULL*1024*1024){ok=false;break;}
-                    const auto path=W("new-",k);
+                    const auto path=W("stage-",k);
                     auto fp=fopen(path.c_str(),"wb");if(!fp){ok=false;break;}
                     Writer w{fp,0,size,crc32(0L,Z_NULL,0)};
                     const int rc=zip_entry_extract(z,Extract,&w);
                     const bool closed=fclose(fp)==0;
                     if(rc!=0||!closed||w.bytes!=size||w.crc!=zip_entry_crc32(z)){ok=false;break;}
-                    seen|=1u<<k;total+=size;break;
+                    seen|=1u<<k;total+=size;largest=std::max<uint64_t>(largest,size);break;
                 }
                 if(zip_entry_close(z)!=0)ok=false;
             }
             zip_close(z);
-            if(!ok||seen!=All){message="Invalid or incomplete GlassNX ZIP. Use the full inner release ZIP, not the Actions outer archive.";return false;}
-            auto fp=fopen(W("new-",Count-1).c_str(),"rb");
-            char line[128]={};const bool valid=fp&&fgets(line,sizeof(line),fp)&&strncmp(line,"GlassNX v",9)==0;
+            if(!ok||seen!=All){ClearStage();message="Invalid or incomplete GlassNX ZIP. Previous rollback retained. Use the full inner release ZIP, not the Actions outer archive.";return false;}
+            auto fp=fopen(W("stage-",Count-1).c_str(),"rb");
+            char line[128]={},commit[128]={};
+            ul::glassnx::ReleaseVersion version{};
+            const bool valid=fp&&fgets(line,sizeof(line),fp)&&fgets(commit,sizeof(commit),fp)&&ul::glassnx::ParseBuildIdentifier(line,commit,version)&&fgetc(fp)==EOF&&!ferror(fp);
             if(fp)fclose(fp);
-            if(!valid){message="Missing GlassNX build identifier";return false;}
+            if(!valid){ClearStage();message="Invalid GlassNX build identifier. Previous rollback retained.";return false;}
             return true;
         }
         bool WriteJournal(bool active,unsigned mask){
@@ -176,7 +185,7 @@ namespace ul::man {
         if(!Replace(Dest(ManagerIndex),Recovery)){
             message="Cannot prepare separate recovery NRO. "+Failure;return false;
         }
-        message="Recovery is ready. Exit Manager (+), open GlassNXRecovery in Homebrew Menu, then select Install ZIP or Restore previous.";
+        message="Recovery is ready. Exit Manager (+), open GlassNXRecovery in Homebrew Menu, then select Install ZIP or Restore previous. Do not delete the update-work folder.";
         return true;
     }
     bool RestoreGlassUpdate(std::string &message,const InstallProgress &progress){
@@ -195,10 +204,47 @@ namespace ul::man {
         const bool active=IsSystemActive();
         if(Exists(Active)&&!active){message="Different HOME override installed. Update stopped.";return false;}
         if(mkdir("sdmc:/glassnx/update-work",0777)!=0&&errno!=EEXIST){message="Cannot create update workspace";return false;}
-        // Backups are replaced only before any live files are changed.
-        if(!Remove(W("last"))){message="Cannot clear old recovery journal";return false;}
+        // Validation uses separate files, leaving the previous rollback intact
+        // until the new ZIP, installed inputs and available capacity are checked.
         Report(progress,"Validating update archive",0,Count*2+3);
-        if(!Stage(message))return false;
+        uint64_t largest=0;
+        if(!Stage(message,largest))return false;
+        uint64_t backup=0;
+        for(size_t k=0;k<Count;k++){
+            struct stat st{};
+            const auto dest=Dest(k);
+            if(stat(dest.c_str(),&st)!=0){
+                if(k==Count-1&&errno==ENOENT)continue;
+                ClearStage();message="Required installed file missing or unreadable. Previous rollback retained.";return false;
+            }
+            if(!S_ISREG(st.st_mode)||st.st_size<=0||static_cast<uint64_t>(st.st_size)>64ULL*1024*1024){
+                ClearStage();message="Unexpected installed file size. Previous rollback retained.";return false;
+            }
+            backup+=static_cast<uint64_t>(st.st_size);
+            largest=std::max(largest,static_cast<uint64_t>(st.st_size));
+        }
+        struct statvfs capacity{};
+        if(statvfs("sdmc:/",&capacity)!=0||!capacity.f_frsize){
+            ClearStage();message="Cannot verify SD free space. Previous rollback retained.";return false;
+        }
+        const uint64_t free=static_cast<uint64_t>(capacity.f_bavail)*capacity.f_frsize;
+        if(!ul::glassnx::HasUpdateSpace(free,backup,largest)){
+            ClearStage();message="Not enough SD space for safe backup and replacement. Previous rollback retained.";return false;
+        }
+        if(!Exists(Recovery)){ClearStage();message="Recovery NRO missing. Previous rollback retained.";return false;}
+        // All preflight checks passed. Replace the old rollback generation only
+        // now; no live HOME files are modified before the new journal is written.
+        if(!Remove(W("last"))){ClearStage();message="Cannot clear old recovery journal";return false;}
+        for(size_t k=0;k<Count;k++){
+            // Both names are in the same workspace. Promote the validated file
+            // by rename rather than holding a second copy of the whole ZIP.
+            const auto from=W("stage-",k),to=W("new-",k);
+            if(!Remove(to)||rename(from.c_str(),to.c_str())!=0){
+                RecordFailure("Promote verified file",to,errno);
+                ClearStage();message="Could not prepare verified update; installed files unchanged. "+Failure;return false;
+            }
+        }
+        ClearStage();
         unsigned mask=0;
         for(size_t k=0;k<Count;k++){
             Report(progress,"Backing up installed files",k+1,Count*2+3);

@@ -8,7 +8,8 @@ namespace ul::menu::ui {
     class LockscreenMenuLayout : public IMenuLayout {
         private:
             bool touch_latched=true,hide_previews=false,unlock_armed=false,clock_12h=false;
-            std::chrono::steady_clock::time_point entered{},next_status{};
+            std::chrono::steady_clock::time_point entered{},next_status{},sleep_guard_until{};
+            bool SleepGuardActive() const;
             void RefreshStatus();
             void RefreshNotifications();
             GlassSystemPanel::Ref notification_panel;
@@ -28,7 +29,9 @@ namespace ul::menu::ui {
             PU_SMART_CTOR(LockscreenMenuLayout)
             
             void Enter(const pu::sdl2::TextureHandle::Ref &wallpaper);
-            void Leave(){prism_wallpaper->SetWallpaper({});}
+            void GuardUntilSleep();
+            void RearmAfterWake();
+            void Leave(){sleep_guard_until={};prism_wallpaper->SetWallpaper({});}
             void OnMenuInput(const u64 keys_down, const u64 keys_up, const u64 keys_held, const pu::ui::TouchPoint touch_pos) override;
             bool OnHomeButtonPress() override;
             void LoadSfx() override;
