@@ -171,7 +171,8 @@
       "Keep the prepared lock screen across sleep and rearm unlock input after wake.",
       "Guard the pre-sleep lock screen against accidental unlocks; log sleep acknowledgement timeouts.",
       "Release local audio before mixer reinitialization to reduce wake-related audio faults.",
-      "Replaced paginated storage dialogs with a native full-screen two-drive browser, live capacity bars, controller and touch navigation, refresh, and explicit archive confirmation."
+      "Replaced paginated storage dialogs with a native full-screen two-drive browser, live capacity bars, controller and touch navigation, refresh, and explicit archive confirmation.",
+      "Scan registered storage titles once, switch drives without repeating system queries, preserve selected title when possible, and add touch page controls plus restricted archive state."
     ],
     "limitations": "Wake and storage archive behavior still require Switch hardware verification. Install matching Core and Menu. Software sizes, modern move operation and save deletion are not implemented."
   }

@@ -5,6 +5,7 @@
 #include <memory>
 #include <SDL2/SDL_mixer.h>
 #include <ul/glassnx/FileBrowser.hpp>
+#include <ul/glassnx/StorageIndex.hpp>
 #include <ul/glassnx/MusicQueue.hpp>
 #include <ul/glassnx/AchievementJournal.hpp>
 #include <ul/glassnx/SmoAchievements.hpp>
@@ -52,8 +53,9 @@ namespace ul::menu::ui {
         std::string StorageText() const;
         s64 internal_total=-1,internal_free=-1;
         void ReadInternalStorage();
-        struct StorageSoftware {u64 id;std::string name;unsigned location;};
-        std::vector<StorageSoftware> storage_titles;
+        std::vector<ul::glassnx::StorageSoftware> storage_titles,storage_all_titles;
+        void SwitchStorageDrive(bool sd);
+        void FilterStorageSoftware(u64 previous=0);
         bool storage_sd=false,storage_partial=false;
         int storage_focus=0;
         void OpenStorageSoftware(bool sd);
