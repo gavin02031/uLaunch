@@ -36,3 +36,11 @@ The network speed graph samples only new network bytes, excluding rehashed local
 
 ## Private source slots
 Sources supports four independently switchable catalogs. Slot 1 retains the original catalog.json and source.txt; slots 2–4 use slot-1 through slot-3 prefixes in /glassnx/store. Active selection persists in active-source. Enter an authorized HTTPS JSON catalog URL or copy a compatible local JSON file to its slot. No private URLs are bundled; no generic website scraping. Catalogs are viewed individually, while the download queue is shared.
+
+## v0.45 hardware acceptance checklist
+- On Switch Lite, open Store and navigate all six tabs with controller and touch. Confirm four private source slots remain independent after restart.
+- Use a small authorized test file with known SHA-256; verify queue persistence, successful transfer and a subsequent existing-file verification.
+- Pause an authorized multipart transfer, restart HOME, resume on a server supporting byte ranges; compare the complete digest and ordered part lengths. Repeat against a range-ignoring server; saved data must not be overwritten.
+- With Artwork Studio key configured, select a queue row and press ZR. Reopen Store with Wi-Fi off: cached art should restore without preventing queue controls. Missing or mismatched art must retain a placeholder.
+- Open a harmless HTTPS documentation site through Browser and return using HOME. Verify bookmark persistence. The system browser does not intercept downloads.
+- Confirm no catalog URLs or artwork keys are included in the release ZIP. No auto-install or game entitlement changes.

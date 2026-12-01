@@ -104,6 +104,7 @@ namespace ul::menu::ui {
         std::map<std::string,pu::sdl2::TextureHandle::Ref> store_download_art;
         std::vector<std::string> store_art_checked;
         void RestoreDownloadArtwork();
+        void YieldStoreCache();
         void OpenStoreBrowser();
         void BrowserEdit(bool open);
         void BrowserLaunch(const std::string &url);
