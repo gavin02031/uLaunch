@@ -16,4 +16,12 @@ int main(){
     q.push_back(q.front());assert(!DecodeStoreQueue<Json>(EncodeStoreQueue<Json>(q),out,[](const auto&){return false;}));
     assert(!DecodeStoreQueue<Json>("{}",out,[](const auto&){return false;}));
     q.resize(65);assert(EncodeStoreQueue<Json>(q).empty());
+    auto a=item,b=item,c=item;a.id="a";b.id="b";c.id="c";
+    std::vector<StoreQueueRow> order{{a,"Verified"},{b,"Queued"},{c,"Queued"}};
+    assert(StorePrioritize(order,2)&&order[0].item.id=="a"&&order[1].item.id=="c"&&NextStoreItem(order)==1);
+    assert(!StorePrioritize(order,0)&&!StorePrioritize(order,1)&&!StorePrioritize(order,3));
+    order[1].status="Interrupted";order[2].status="Paused";
+    assert(StoreRetryAll(order)==2&&order[0].status=="Verified"&&NextStoreItem(order)==1);
+    assert(StoreRetryAll(order)==0);
+    assert(!StoreRetryable("Verified")&&!StoreRetryable("Downloading"));
 }

@@ -15,6 +15,21 @@ namespace ul::glassnx {
         for(std::size_t i=0;i<queue.size();++i)if(queue[i].status=="Queued")return static_cast<int>(i);
         return -1;
     }
+    inline bool StoreRetryable(const std::string &status){
+        return status=="Paused"||status=="Interrupted"||status=="Failed"||status=="Canceled";
+    }
+    inline bool StorePrioritize(std::vector<StoreQueueRow> &queue,std::size_t index){
+        if(index>=queue.size()||queue[index].status!="Queued")return false;
+        const int first=NextStoreItem(queue);
+        if(first<0||static_cast<std::size_t>(first)==index)return false;
+        std::rotate(queue.begin()+first,queue.begin()+index,queue.begin()+index+1);
+        return true;
+    }
+    inline std::size_t StoreRetryAll(std::vector<StoreQueueRow> &queue){
+        std::size_t changed=0;
+        for(auto &row:queue)if(StoreRetryable(row.status)){row.status="Queued";++changed;}
+        return changed;
+    }
     template<class Json>
     std::string EncodeStoreQueue(const std::vector<StoreQueueRow> &queue){
         Json items=Json::array();

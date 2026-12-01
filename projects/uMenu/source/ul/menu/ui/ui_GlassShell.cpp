@@ -2161,6 +2161,30 @@ namespace ul::menu::ui {
         if(!PersistStoreQueue())store_queue=std::move(old);
         FilterStore();
     }
+    void GlassShell::StoreQueueOptions(){
+        YieldStoreCache();
+        if(store_job||!store_queue_ok||Conservative()||store_focus<0||store_focus>=static_cast<int>(store_queue.size()))return;
+        const auto index=static_cast<size_t>(store_focus);
+        const auto choice=g_MenuApplication->DisplayDialog("Download options",store_queue[index].item.name+"\nChange queue order or retry saved transfers.",{"Move to front","Retry interrupted","Reverify selected","Cancel"},true);
+        if(choice<0||choice>2)return;
+        auto old=store_queue;
+        if(choice==0){
+            const int first=ul::glassnx::NextStoreItem(store_queue);
+            if(!ul::glassnx::StorePrioritize(store_queue,index)){store_status="Select a queued item after the first pending download";return;}
+            if(!PersistStoreQueue()){store_queue=std::move(old);return;}
+            store_focus=first;store_status="Moved to front of pending queue";
+        }else if(choice==1){
+            if(!ul::glassnx::StoreRetryAll(store_queue)){store_status="No paused or interrupted transfers to retry";return;}
+            if(!PersistStoreQueue()){store_queue=std::move(old);return;}
+            store_status="Interrupted transfers queued; press Y to start";
+        }else if(choice==2){
+            const auto &status=store_queue[index].status;
+            if(status!="Verified"&&status!="Saved (unchecked)"){store_status="Select a previously saved download";return;}
+            store_queue[index].status="Saved (unchecked)";
+            if(!PersistStoreQueue()){store_queue=std::move(old);return;}
+            StartStoreDownload(static_cast<int>(index));
+        }
+    }
     void GlassShell::ToggleStoreQueue(){
         YieldStoreCache();
         if(store_auto){store_auto=false;store_status="Queue stopped after current item";return;}
@@ -2446,6 +2470,7 @@ namespace ul::menu::ui {
             else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))browser_focus=std::min(ul::glassnx::BrowserSlots-1,browser_focus+1);
             return;
         }
+        if(store_tab==4&&(down&HidNpadButton_ZL)){StoreQueueOptions();return;}
         if(store_tab==4&&(down&HidNpadButton_ZR)){LoadDownloadArtwork();return;}
         if(down&HidNpadButton_X){YieldStoreCache();if(store_job){store_auto=false;store_job->cancel=true;}else if(store_tab==3)StoreSource(false);else if(store_tab==4)RemoveStoreItem();return;}
         if(down&HidNpadButton_Y){if(store_tab<3&&!store_job)StoreSearch();else if(store_tab==3&&!store_job)StoreSource(true);else if(store_tab==4)ToggleStoreQueue();return;}
@@ -2501,7 +2526,8 @@ namespace ul::menu::ui {
             Button(r,1150,845,670,85,"X  Refresh source",false,[this](){StoreSource(false);});
             Label(r,"Local file: /glassnx/store/"+ul::glassnx::StoreSlotFile(store_slot,"catalog.json"),490,953,27,1300);
         }else if(downloads){
-            Label(r,"Downloads",470,190,54,850);
+            Label(r,"Downloads",470,190,54,580);
+            Button(r,1050,190,360,72,"ZL  Queue options",false,[this](){StoreQueueOptions();});
             Button(r,1430,190,390,72,"ZR  Find artwork",false,[this](){LoadDownloadArtwork();});
             Surface(r,470,275,1350,340,30,{40,65,91,240});
             const u64 received=store_job&&store_job->IsDownload()?store_job->received.load():0;
@@ -2536,7 +2562,9 @@ namespace ul::menu::ui {
                 const auto art=store_download_art.find(q.item.sha256);
                 if(art!=store_download_art.end())RoundedArt(r,art->second,485,y+7,66,66,10);
                 else Glyph(r,q.item.type=="homebrew"?"apps":"folder",495,y+17,46);
-                Label(r,q.item.name,575,y+20,34,815);Label(r,q.status,1440,y+22,30,340);
+                Label(r,q.item.name,575,y+6,32,815);
+                Label(r,std::to_string((q.item.bytes+1048575)/1048576)+" MiB  /  "+q.item.version,575,y+47,24,815);
+                Label(r,q.status,1440,y+22,30,340);
                 hits.push_back({470,y,1350,80,[this,n](){store_focus=n;}});
             }
             if(store_queue.empty())Label(r,"Your download queue is empty",510,685,38,1250);

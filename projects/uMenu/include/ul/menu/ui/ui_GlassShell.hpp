@@ -72,6 +72,7 @@ namespace ul::menu::ui {
         bool PersistStoreQueue();
         void RemoveStoreItem();
         void ToggleStoreQueue();
+        void StoreQueueOptions();
         std::vector<size_t> store_visible;
         std::unique_ptr<ul::menu::store::Job> store_job;
         int store_tab=0,store_focus=0,store_active=-1;
