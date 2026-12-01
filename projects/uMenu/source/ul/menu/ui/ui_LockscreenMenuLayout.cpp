@@ -46,9 +46,9 @@ namespace ul::menu::ui {
             Add(t);return t;
         };
         label(65,43,"GlassNX",37,false);
-        date_text=label(0,158," ",43,true);
-        clock_text=label(0,220,"00:00",244,true);
-        battery_text=label(1590,48," ",35,false);
+        date_text=label(0,145," ",45,true);
+        clock_text=label(0,205,"00:00",220,true);
+        battery_text=label(1510,48," ",37,false);
         notification_panel=GlassSystemPanel::New(500,540,920,140);
         notification_panel->SetVisible(false);Add(notification_panel);
         notification_heading=label(0,555," ",30,true);
@@ -56,20 +56,20 @@ namespace ul::menu::ui {
         older_panel=GlassSystemPanel::New(500,700,920,126);older_panel->SetVisible(false);Add(older_panel);
         older_notification=label(0,744," ",30,true);older_notification->SetClampWidth(850);older_notification->SetVisible(false);
         Add(GlassSystemPanel::New(UnlockX,UnlockY,UnlockW,UnlockH));
-        auto key=pu::ui::elm::TextBlock::New(0,0,"A");key->SetColor({35,48,73,255});key->SetFont(pu::ui::MakeDefaultFontName(34));
+        auto key=pu::ui::elm::TextBlock::New(0,0,"A");key->SetColor({35,48,73,255});key->SetFont(pu::ui::MakeDefaultFontName(37));
         Add(std::make_shared<UnlockKey>(key));
-        info_text=label(875,916,"Unlock",43,false);
+        info_text=label(875,916,"Unlock",45,false);
     }
     void LockscreenMenuLayout::RefreshStatus(){
         const auto now=os::GetCurrentTime();
         char clock[32]{};
-        if(clock_12h)snprintf(clock,sizeof(clock),"%d:%02d %s",int(now.h)%12?int(now.h)%12:12,int(now.min),now.h<12?"AM":"PM");
+        if(clock_12h)snprintf(clock,sizeof(clock),"%d:%02d",int(now.h)%12?int(now.h)%12:12,int(now.min));
         else snprintf(clock,sizeof(clock),"%02d:%02d",int(now.h),int(now.min));
         if(clock_text->GetText()!=clock)clock_text->SetText(clock);
         const auto date=os::GetCurrentDate();
         constexpr const char *months[]={"January","February","March","April","May","June","July","August","September","October","November","December"};
         const auto weekday=GetLanguageString("week_day_short_"+std::to_string(date.weekday_idx));
-        const auto text=weekday+", "+months[std::clamp(int(date.month),1,12)-1]+" "+std::to_string(date.day);
+        const auto text=weekday+", "+months[std::clamp(int(date.month),1,12)-1]+" "+std::to_string(date.day)+(clock_12h?(now.h<12?"  ·  AM":"  ·  PM"):"");
         if(date_text->GetText()!=text)date_text->SetText(text);
         const auto pct=os::GetBatteryLevel();const bool charging=os::IsConsoleCharging();
         const auto battery=std::to_string(pct)+"%"+(charging?"  Charging":"");

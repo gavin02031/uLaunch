@@ -25,13 +25,15 @@ namespace ul::smi {
         ApplicationRecordsChanged,
         ApplicationVerifyProgress,
         ApplicationVerifyResult,
-        ControlCenterRequest
+        ControlCenterRequest,
+        PrepareSleepScreen
     };
 
     struct MenuMessageContext {
         MenuMessage msg;
 
         union {
+            struct {u64 token;} prepare_sleep;
             struct {
                 Result mount_rc;
             } gc_mount_failure;
@@ -80,7 +82,8 @@ namespace ul::smi {
         ListInVerifyApplications,
         NotifyWarnedAboutOutdatedTheme,
         TerminateMenu,
-        OpenControllerKeyRemapping
+        OpenControllerKeyRemapping,
+        SleepScreenReady
     };
 
     struct SystemStatus {

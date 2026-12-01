@@ -36,6 +36,7 @@ namespace ul::menu::ui {
 
         std::queue<smi::MenuMessageContext> g_PendingInitialMessageQueue;
         std::atomic<bool> g_WakePending{false};
+        std::atomic<u64> g_PrepareSleepToken{0};
         
     }
 
@@ -45,6 +46,7 @@ namespace ul::menu::ui {
 
     void OnMessage(const smi::MenuMessageContext &msg_ctx) {
         // Wake events bypass the per-layout queue; all UI mutations stay on the render thread.
+        if(msg_ctx.msg==smi::MenuMessage::PrepareSleepScreen){g_PrepareSleepToken.store(msg_ctx.prepare_sleep.token,std::memory_order_release);return;}
         if(msg_ctx.msg==smi::MenuMessage::FinishedSleep){g_WakePending.store(true,std::memory_order_release);return;}
         auto ptr = g_MenuApplication->GetLayout<IMenuLayout>();
         if(ptr == nullptr) {
@@ -241,7 +243,24 @@ namespace ul::menu::ui {
             g_PendingInitialMessageQueue.pop();
         }
 
-        this->AddRenderCallback([this](){if(g_WakePending.exchange(false,std::memory_order_acq_rel))this->HandleFinishedSleep();});
+        this->AddRenderCallback([this,token=u64{0},frames=0]() mutable {
+            if(g_WakePending.exchange(false,std::memory_order_acq_rel)){
+                token=0;frames=0;g_PrepareSleepToken.store(0,std::memory_order_release);
+                this->HandleFinishedSleep();return;
+            }
+            if(const auto request=g_PrepareSleepToken.exchange(0,std::memory_order_acq_rel)){
+                this->PrepareSleepScreen();token=request;frames=2;return;
+            }
+            // Layout change can skip elements on its first render. Wait for a full
+            // subsequent frame before acknowledging the pre-sleep request.
+            if(token&&--frames<=0){
+                const auto ready=token;token=0;
+                const auto rc=smi::SendCommand(smi::SystemMessage::SleepScreenReady,
+                    [ready](smi::ScopedStorageWriter &writer){return writer.Push(ready);},
+                    [](smi::ScopedStorageReader &){return ResultSuccess;});
+                if(R_FAILED(rc))UL_LOG_WARN("Sleep screen acknowledgement failed: 0x%X",rc);
+            }
+        });
         _LOG_SOFAR("done everything");
     }
 
@@ -254,6 +273,7 @@ namespace ul::menu::ui {
 
         this->StopPlayBgm();
 
+        this->StopPlayBgm();
         this->DisposeAllSfx();
         ul::menu::ui::DisposeAllBgm();
         pu::audio::Finalize();

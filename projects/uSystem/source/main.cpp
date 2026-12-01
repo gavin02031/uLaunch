@@ -363,7 +363,23 @@ namespace {
         }
     }
 
+    u64 g_SleepToken=0,g_SleepDeadline=0;
+    bool g_SleepScreenReady=false;
     void HandleSleep() {
+        if(g_SleepToken)return;
+        if(!IsMenuRunning()){appletStartSleepSequence(true);return;}
+        g_SleepToken=armGetSystemTick();if(!g_SleepToken)g_SleepToken=1;
+        g_SleepDeadline=armGetSystemTick()+armNsToTicks(900000000ULL);
+        g_SleepScreenReady=false;
+        ul::smi::MenuMessageContext msg{};
+        msg.msg=ul::smi::MenuMessage::PrepareSleepScreen;
+        msg.prepare_sleep.token=g_SleepToken;
+        PushMenuMessageContext(msg);
+    }
+    void CompletePendingSleep(){
+        if(!g_SleepToken)return;
+        if(!g_SleepScreenReady&&IsMenuRunning()&&armGetSystemTick()<g_SleepDeadline)return;
+        g_SleepToken=0;g_SleepDeadline=0;g_SleepScreenReady=false;
         appletStartSleepSequence(true);
     }
 
@@ -752,6 +768,11 @@ namespace {
             smi::ReceiveCommand(
                 [&](const ul::smi::SystemMessage msg, smi::ScopedStorageReader &reader) -> Result {
                     switch(msg) {
+                        case ul::smi::SystemMessage::SleepScreenReady: {
+                            u64 token=0;UL_RC_TRY(reader.Pop(token));
+                            if(token&&token==g_SleepToken)g_SleepScreenReady=true;
+                            break;
+                        }
                         case ul::smi::SystemMessage::SetSelectedUser: {
                             UL_RC_TRY(reader.Pop(g_SelectedUser));
                             CheckApplicationRecordChanges();
@@ -1201,6 +1222,7 @@ namespace {
         HandleGeneralChannelMessage();
         HandleAppletMessage();
         HandleMenuMessage();
+        CompletePendingSleep();
 
         auto consumed_action = false;
         // Try to consume one action per loop
