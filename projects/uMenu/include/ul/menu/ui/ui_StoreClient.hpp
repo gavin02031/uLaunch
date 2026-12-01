@@ -4,9 +4,12 @@
 #include <string>
 #include <ul/glassnx/StoreQueue.hpp>
 #include <ul/glassnx/StoreSources.hpp>
+#include <ul/glassnx/Browser.hpp>
 namespace ul::menu::store {
     bool LoadCatalog(ul::glassnx::StoreCatalog &out,std::string &error,int slot=0);
     std::string SavedSource(int slot=0);
+    std::string BrowserBookmark(int slot);
+    bool SaveBrowserBookmark(int slot,const std::string &url);
     int ActiveSource();
     bool SaveActiveSource(int slot);
     std::string SourceLabel(int slot);
@@ -15,7 +18,7 @@ namespace ul::menu::store {
     bool SaveQueue(const std::vector<ul::glassnx::StoreQueueRow> &queue);
     class Job {
         Thread thread{};
-        bool started=false,catalog=false,artwork=false;
+        bool started=false,catalog=false,artwork=false,queue_artwork=false;
         std::string url;
         int source_slot=0;
         ul::glassnx::StoreItem item;
@@ -34,11 +37,14 @@ namespace ul::menu::store {
         ~Job(){Stop();}
         bool StartCatalog(const std::string &source,int slot=0);
         bool StartArtwork(const std::string &source);
+        bool StartQueueArtwork(const ul::glassnx::StoreItem &entry);
         bool StartDownload(const ul::glassnx::StoreItem &entry);
         void Stop();
         void Join();
         bool IsCatalog()const{return catalog;}
         bool IsArtwork()const{return artwork;}
+        bool IsQueueArtwork()const{return queue_artwork;}
+        std::string ArtworkKey()const{return item.sha256;}
         bool IsDownload()const{return !catalog&&!artwork;}
     };
 }

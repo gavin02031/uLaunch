@@ -99,6 +99,14 @@ namespace ul::menu::ui {
         void RenderStoreProduct(Renderer &r);
         void QueueStoreItem();
         void StartStoreDownload(int selected=-1);
+        std::array<std::string,ul::glassnx::BrowserSlots> browser_bookmarks{};
+        int browser_focus=0;
+        std::map<std::string,pu::sdl2::TextureHandle::Ref> store_download_art;
+        void OpenStoreBrowser();
+        void BrowserEdit(bool open);
+        void BrowserLaunch(const std::string &url);
+        void RenderStoreBrowser(Renderer &r);
+        void LoadDownloadArtwork();
         void StoreInput(u64 down);
         void RenderStore(Renderer &r);
         int blur = 65;

@@ -157,6 +157,11 @@ jobs:
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/store_sources.cpp -o /tmp/glassnx-source-test
         /tmp/glassnx-source-test
 
+    - name: Validate browser bookmarks and address bounds
+      run: |
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/browser.cpp -o /tmp/glassnx-browser-test
+        /tmp/glassnx-browser-test
+
     - name: Validate release notes
       run: python3 tools/glassnx_release_notes.py test
 

@@ -1,4 +1,5 @@
 #include <ul/menu/ui/ui_StoreClient.hpp>
+#include <ul/menu/ui/ui_ArtworkClient.hpp>
 #include <ul/glassnx/StoreParts.hpp>
 #include <ul/glassnx/StoreResume.hpp>
 #include <dirent.h>
@@ -213,6 +214,17 @@ namespace ul::menu::store {
         if(Read(path+".old",2048,source)&&StoreHttpsUrl(source))return source;
         return {};
     }
+    std::string BrowserBookmark(int slot){
+        const auto name=BrowserBookmarkFile(slot);
+        if(name.empty())return {};
+        std::string url;
+        if(Read(Path(name.c_str()),499,url)&&BrowserUrl(url))return url;
+        return {};
+    }
+    bool SaveBrowserBookmark(int slot,const std::string &url){
+        const auto name=BrowserBookmarkFile(slot);
+        return !name.empty()&&(url.empty()||BrowserUrl(url))&&MakeRoot()&&Save(Path(name.c_str()),url);
+    }
     int ActiveSource(){
         std::string s;
         if(!Read(Path("active-source"),16,s))Read(Path("active-source.old"),16,s);
@@ -257,6 +269,10 @@ namespace ul::menu::store {
         if(started||!StoreHttpsUrl(source))return false;
         catalog=false;artwork=true;url=source;total=0;return Start();
     }
+    bool Job::StartQueueArtwork(const StoreItem &entry){
+        if(started||entry.name.empty()||entry.name.size()>128)return false;
+        catalog=false;artwork=true;queue_artwork=true;item=entry;total=0;return Start();
+    }
     bool Job::StartDownload(const StoreItem &entry){
         if(started||!StoreSafeId(entry.id)||!StoreHttpsUrl(entry.url))return false;
         catalog=false;artwork=false;item=entry;url=entry.url;total=entry.bytes;return Start();
@@ -265,6 +281,18 @@ namespace ul::menu::store {
     void Job::Stop(){cancel=true;Join();}
     void Job::Execute(){
         if(!MakeRoot()){message="Cannot create Store folder";return;}
+        if(queue_artwork){
+            std::vector<art::ArtworkGame> games;
+            if(!art::FindArtworkGames(item.name,games,message)||cancel.load())return;
+            auto folded=[](std::string name){for(char &c:name)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));return name;};
+            const auto title=folded(item.name);
+            const auto match=std::find_if(games.begin(),games.end(),[&](const auto &g){return folded(g.name)==title;});
+            if(match==games.end()){message="No exact SteamGridDB title match";return;}
+            std::vector<art::ArtworkHero> pics;
+            if(!art::FindPictures(match->id,false,pics,message)||cancel.load())return;
+            if(!art::DownloadPicture(pics.front(),false,artwork_data,message)||cancel.load())return;
+            success=true;message="Download artwork loaded";return;
+        }
         if(artwork){
             Transfer t{*this};t.limit=StoreArtworkLimit;
             if(!Request(url,t,message))return;

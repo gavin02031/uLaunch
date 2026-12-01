@@ -683,7 +683,7 @@ namespace ul::menu::ui {
     void GlassShell::CloseHub(){
         if(!hub_mode)return;
         if(hub_mode==15){storage_titles.clear();storage_all_titles.clear();storage_focus=0;}
-        if(hub_mode==16){StopStoreWork();store_detail=false;store_cover.reset();store_product={};store_catalog={};store_visible.clear();}
+        if(hub_mode==16){StopStoreWork();store_download_art.clear();store_detail=false;store_cover.reset();store_product={};store_catalog={};store_visible.clear();}
         // Keep the local player alive when navigating within the HOME shell.
         // StopAudioForTransition still owns native applet/game/sleep teardown.
         hub_mode=0;hub_focus=0;hub_id=0;power_pending=0;hits.clear();touched=true;
@@ -2176,7 +2176,29 @@ namespace ul::menu::ui {
         if(!store_job||!store_job->done.load(std::memory_order_acquire))return;
         store_job->Join();store_status=store_job->message;
         const bool advance=store_auto&&store_job->IsDownload()&&store_job->success;
-        if(store_job->IsArtwork()){
+        if(store_job->IsQueueArtwork()){
+            if(store_job->success&&!store_job->cancel.load()){
+                const auto &data=store_job->artwork_data;
+                auto rw=SDL_RWFromConstMem(data.data(),static_cast<int>(data.size()));
+                auto img=rw?IMG_Load_RW(rw,1):nullptr;
+                if(img){
+                    SDL_Texture *tex=nullptr;
+                    if(img->w==img->h&&img->w>0&&img->w<=1024){
+                        auto small=SDL_CreateRGBSurfaceWithFormat(0,256,256,32,SDL_PIXELFORMAT_RGBA32);
+                        if(small){
+                            if(SDL_BlitScaled(img,nullptr,small,nullptr)==0)
+                                tex=SDL_CreateTextureFromSurface(pu::ui::render::GetMainRenderer(),small);
+                            SDL_FreeSurface(small);
+                        }
+                    }
+                    SDL_FreeSurface(img);
+                    if(tex){
+                        if(store_download_art.size()>=12)store_download_art.erase(store_download_art.begin());
+                        store_download_art[store_job->ArtworkKey()]=pu::sdl2::TextureHandle::New(tex);
+                    }else store_status="Cannot render download artwork";
+                }else store_status="Cannot decode download artwork";
+            }
+        }else if(store_job->IsArtwork()){
             if(store_detail&&!store_job->cancel.load())store_cover_error=store_job->message;
             if(store_detail&&store_job->success&&!store_job->cancel.load()){
                 const auto &data=store_job->artwork_data;
@@ -2224,7 +2246,7 @@ namespace ul::menu::ui {
     }
     void GlassShell::SetStoreTab(int tab){
         if(store_detail)CloseStoreProduct();
-        store_tab=std::clamp(tab,0,4);store_focus=0;FilterStore();hits.clear();touched=true;
+        store_tab=std::clamp(tab,0,5);store_focus=0;FilterStore();hits.clear();touched=true;
     }
     void GlassShell::ReloadStoreSource(){
         store_catalog={};store_source=store::SavedSource(store_slot);
@@ -2328,14 +2350,80 @@ namespace ul::menu::ui {
         if(!store_job->StartDownload(q.item)){store_job.reset();q.status="Failed";PersistStoreQueue();store_status="Could not start download";store_auto=false;return;}
         store_active=index;store_started=std::chrono::steady_clock::now();store_rates.Reset();store_status="Downloading / verifying";
     }
+    void GlassShell::OpenStoreBrowser(){
+        if(Conservative()||store_job)return;
+        if(hub_mode!=16)OpenStore();
+        if(hub_mode!=16)return;
+        for(int i=0;i<ul::glassnx::BrowserSlots;++i)browser_bookmarks[i]=store::BrowserBookmark(i);
+        browser_focus=0;SetStoreTab(5);
+    }
+    void GlassShell::BrowserLaunch(const std::string &url){
+        if(store_job||Conservative()||!ul::glassnx::BrowserUrl(url)){store_status="Enter an HTTPS address (499 bytes max)";return;}
+        char address[500]{};
+        std::copy(url.begin(),url.end(),address);
+        StopAudioForTransition();
+        g_MenuApplication->FadeOutToLibraryApplet(AppletId_LibraryAppletWeb);
+        const auto rc=ul::menu::smi::OpenWebPage(address);
+        if(R_FAILED(rc)){g_MenuApplication->FadeIn();store_status="Browser could not open";return;}
+        g_MenuApplication->Finalize();
+    }
+    void GlassShell::BrowserEdit(bool open){
+        if(store_job||Conservative())return;
+        SwkbdConfig cfg;
+        if(R_FAILED(swkbdCreate(&cfg,0)))return;
+        swkbdConfigMakePresetDefault(&cfg);swkbdConfigSetType(&cfg,SwkbdType_All);
+        swkbdConfigSetGuideText(&cfg,open?"Enter HTTPS website":"Enter HTTPS bookmark (empty to clear)");
+        swkbdConfigSetInitialText(&cfg,browser_bookmarks[browser_focus].c_str());
+        char result[500]{};
+        const auto rc=ShowSwkbd(&cfg,result,sizeof(result));swkbdClose(&cfg);
+        if(R_FAILED(rc))return;
+        const std::string url=result;
+        if(open){BrowserLaunch(url);return;}
+        if(!store::SaveBrowserBookmark(browser_focus,url)){store_status="Invalid address or bookmark could not be saved";return;}
+        browser_bookmarks[browser_focus]=url;store_status=url.empty()?"Bookmark removed":"Bookmark saved";
+    }
+    void GlassShell::RenderStoreBrowser(Renderer &r){
+        Label(r,"Web Browser",470,195,55,1300);
+        Label(r,"Browse HTTPS sites using the system web applet",470,263,32,1300);
+        for(int i=0;i<ul::glassnx::BrowserSlots;i++){
+            const int y=325+i*117;
+            const auto host=ul::glassnx::BrowserHost(browser_bookmarks[i]);
+            Surface(r,470,y,1350,100,24,i==browser_focus?AccentColor({94,111,156,255}):pu::ui::Color{52,64,91,220});
+            if(i==browser_focus)OutlineShape(r,{230,241,255,235},470,y,1350,100,24);
+            Glyph(r,"browser",496,y+18,60);
+            Label(r,host.empty()?"Empty bookmark "+std::to_string(i+1):host,585,y+25,38,1160);
+            hits.push_back({470,y,1350,100,[this,i](){browser_focus=i;}});
+        }
+        Button(r,470,810,425,82,"A  Open bookmark",false,[this](){if(browser_bookmarks[browser_focus].empty())BrowserEdit(true);else BrowserLaunch(browser_bookmarks[browser_focus]);});
+        Button(r,915,810,430,82,"Y  Edit bookmark",false,[this](){BrowserEdit(false);});
+        Button(r,1365,810,455,82,"X  Enter address",false,[this](){BrowserEdit(true);});
+        Label(r,"Web downloads are not intercepted. Verified catalogs use Downloads.",470,931,30,1350);
+    }
+    void GlassShell::LoadDownloadArtwork(){
+        if(store_job||Conservative()||store_focus<0||store_focus>=static_cast<int>(store_queue.size()))return;
+        const auto &item=store_queue[store_focus].item;
+        if(store_download_art.count(item.sha256)){store_status="Artwork already loaded";return;}
+        store_job=std::make_unique<store::Job>();
+        if(!store_job->StartQueueArtwork(item)){store_job.reset();store_status="Cannot start artwork request";return;}
+        store_status="Finding matching SteamGridDB artwork";
+    }
     void GlassShell::StoreInput(u64 down){
         if(store_detail){
             if(down&HidNpadButton_A)QueueStoreItem();
             else if(down&HidNpadButton_X)LoadStoreCover();
             return;
         }
-        if(down&HidNpadButton_L){SetStoreTab((store_tab+4)%5);return;}
-        if(down&HidNpadButton_R){SetStoreTab((store_tab+1)%5);return;}
+        if(down&HidNpadButton_L){if(store_tab==0)OpenStoreBrowser();else SetStoreTab(store_tab-1);return;}
+        if(down&HidNpadButton_R){if(store_tab==4)OpenStoreBrowser();else SetStoreTab((store_tab+1)%6);return;}
+        if(store_tab==5){
+            if(down&HidNpadButton_A){if(browser_bookmarks[browser_focus].empty())BrowserEdit(true);else BrowserLaunch(browser_bookmarks[browser_focus]);}
+            else if(down&HidNpadButton_Y)BrowserEdit(false);
+            else if(down&HidNpadButton_X)BrowserEdit(true);
+            else if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))browser_focus=std::max(0,browser_focus-1);
+            else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))browser_focus=std::min(ul::glassnx::BrowserSlots-1,browser_focus+1);
+            return;
+        }
+        if(store_tab==4&&(down&HidNpadButton_ZR)){LoadDownloadArtwork();return;}
         if(down&HidNpadButton_X){if(store_job){store_auto=false;store_job->cancel=true;}else if(store_tab==3)StoreSource(false);else if(store_tab==4)RemoveStoreItem();return;}
         if(down&HidNpadButton_Y){if(store_tab<3&&!store_job)StoreSearch();else if(store_tab==3&&!store_job)StoreSource(true);else if(store_tab==4)ToggleStoreQueue();return;}
         if(store_tab==3&&(down&(HidNpadButton_Up|HidNpadButton_StickLUp|HidNpadButton_Down|HidNpadButton_StickLDown))){
@@ -2369,10 +2457,11 @@ namespace ul::menu::ui {
         FillShape(r,downloads?pu::ui::Color{37,54,77,255}:pu::ui::Color{224,118,49,255},0,0,1920,150,0);
         Label(r,"GlassNX Store",80,42,64,1100);Button(r,1510,35,310,80,"B  Back",false,[this](){CloseHub();});
         Surface(r,55,180,360,820,28,{47,54,75,210});
-        const char *tabs[]={"Discover","Homebrew","My Collection","Sources","Downloads"};
-        for(int i=0;i<5;++i)Button(r,75,215+i*115,320,92,tabs[i],store_tab==i,[this,i](){SetStoreTab(i);});
+        const char *tabs[]={"Discover","Homebrew","My Collection","Sources","Downloads","Browser"};
+        for(int i=0;i<6;++i)Button(r,75,215+i*100,320,86,tabs[i],store_tab==i,[this,i](){if(i==5)OpenStoreBrowser();else SetStoreTab(i);});
         Label(r,StorageText(),90,830,30,300);Label(r,"L / R   Sections",90,910,28,300);
-        if(store_tab==3){
+        if(store_tab==5)RenderStoreBrowser(r);
+        else if(store_tab==3){
             Label(r,"Your sources",470,195,55,1300);
             for(int i=0;i<ul::glassnx::StoreSourceCount;i++){
                 const int y=282+i*120;
@@ -2388,7 +2477,8 @@ namespace ul::menu::ui {
             Button(r,1150,845,670,85,"X  Refresh source",false,[this](){StoreSource(false);});
             Label(r,"Local file: /glassnx/store/"+ul::glassnx::StoreSlotFile(store_slot,"catalog.json"),490,953,27,1300);
         }else if(downloads){
-            Label(r,"Downloads",470,190,54,1300);
+            Label(r,"Downloads",470,190,54,850);
+            Button(r,1430,190,390,72,"ZR  Find artwork",false,[this](){LoadDownloadArtwork();});
             Surface(r,470,275,1350,340,30,{40,65,91,240});
             const u64 received=store_job&&store_job->IsDownload()?store_job->received.load():0;
             const u64 total=store_job&&store_job->IsDownload()?store_job->total.load():0;
@@ -2408,7 +2498,10 @@ namespace ul::menu::ui {
             for(int i=0;i<3&&start+i<static_cast<int>(store_queue.size());++i){
                 const int n=start+i,y=630+i*90;const auto &q=store_queue[n];
                 FillShape(r,n==store_focus?AccentColor({62,96,132,255}):pu::ui::Color{36,48,66,255},470,y,1350,80,16);
-                Label(r,q.item.name,500,y+20,34,880);Label(r,q.status,1440,y+22,30,340);
+                const auto art=store_download_art.find(q.item.sha256);
+                if(art!=store_download_art.end())RoundedArt(r,art->second,485,y+7,66,66,10);
+                else Glyph(r,q.item.type=="homebrew"?"apps":"folder",495,y+17,46);
+                Label(r,q.item.name,575,y+20,34,815);Label(r,q.status,1440,y+22,30,340);
                 hits.push_back({470,y,1350,80,[this,n](){store_focus=n;}});
             }
             if(store_queue.empty())Label(r,"Your download queue is empty",510,685,38,1250);
@@ -3436,8 +3529,8 @@ namespace ul::menu::ui {
         }
         if(page==Page::Apps&&(down&HidNpadButton_StickL)){OpenFiles();return;}
         if(page==Page::Apps&&(down&HidNpadButton_Plus)){
-            const auto choice=g_MenuApplication->DisplayDialog("GlassNX apps","Open a built-in application",{"Store","Music","Cancel"},true);
-            if(choice==0)OpenStore();else if(choice==1)OpenMusic();return;
+            const auto choice=g_MenuApplication->DisplayDialog("GlassNX apps","Open a built-in application",{"Store","Music","Browser","Cancel"},true);
+            if(choice==0)OpenStore();else if(choice==1)OpenMusic();else if(choice==2)OpenStoreBrowser();return;
         }
         if((page==Page::Home||page==Page::Library) && (down&HidNpadButton_StickL)){if(dock_focus<0)ToggleFavorite();return;}
         if(page==Page::Settings && (down&HidNpadButton_X)){SetTheme((theme+1)%4);return;}
