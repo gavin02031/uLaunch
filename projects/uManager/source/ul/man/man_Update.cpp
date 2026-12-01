@@ -61,7 +61,10 @@ namespace ul::man {
         }
         void RecordFailure(const char *step,const std::string &dst,int code){
             Failure=std::string(step)+": "+dst+" (errno "+std::to_string(code)+")";
-            UL_LOG_INFO("%s",Failure.c_str());
+            // Keep diagnostics available even when the normal logging layer is unavailable.
+            if(auto log=fopen("sdmc:/glassnx/update-errors.log","a")){
+                fprintf(log,"%s\n",Failure.c_str());fclose(log);
+            }
         }
         void Report(const InstallProgress &progress,const std::string &phase,size_t done,size_t total){
             if(progress)progress(phase,done,total);

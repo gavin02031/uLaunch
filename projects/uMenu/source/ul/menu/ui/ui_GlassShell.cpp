@@ -199,8 +199,21 @@ namespace ul::menu::ui {
         else if(music_repeat)PlayMusicTrack(0);
         else StopMusic(true);
     }
+    void GlassShell::PreviousMiniMusic(){
+        if(Conservative()||music_tracks.empty())return;
+        const int current=music_owned?music_current:music_focus;
+        const int previous=current>0?current-1:static_cast<int>(music_tracks.size())-1;
+        if(music_owned&&previous==music_current){
+            Mix_RewindMusic();if(Mix_PausedMusic())Mix_ResumeMusic();
+        }else PlayMusicTrack(previous);
+    }
     void GlassShell::UpdateMusic(){
         if(!music_owned||!music_handle||Conservative()||Mix_PlayingMusic()||Mix_PausedMusic())return;
+        if(music_repeat_one&&music_current>=0){
+            PlayMusicTrack(music_current);
+            if(!Mix_PlayingMusic())StopMusic(true);
+            return;
+        }
         const int next=music_current+1;
         if(next>=0&&next<static_cast<int>(music_tracks.size())){
             PlayMusicTrack(next);
@@ -210,7 +223,12 @@ namespace ul::menu::ui {
             if(!Mix_PlayingMusic())StopMusic(true);
         }else StopMusic(true);
     }
-    void GlassShell::CycleMusicRepeat(){music_repeat=!music_repeat;}
+    void GlassShell::CycleMusicRepeat(){
+        if(music_repeat_one){music_repeat_one=false;music_repeat=false;}
+        else if(music_repeat){music_repeat_one=true;music_repeat=false;}
+        else music_repeat=true;
+        SavePreferences();
+    }
     void GlassShell::MusicInput(u64 down){
         if(down&HidNpadButton_Plus){CycleMusicRepeat();return;}
         if(down&HidNpadButton_X){StopMusic(true);return;}
@@ -219,11 +237,15 @@ namespace ul::menu::ui {
         if(down&(HidNpadButton_Left|HidNpadButton_Right|HidNpadButton_StickLLeft|HidNpadButton_StickLRight)){
             music_volume=std::clamp(music_volume+((down&(HidNpadButton_Right|HidNpadButton_StickLRight))?5:-5),0,100);
             if(music_owned)Mix_VolumeMusic(music_volume*MIX_MAX_VOLUME/100);
+            SavePreferences();
             return;
         }
         if(music_tracks.empty())return;
-        if(down&HidNpadButton_L){if(music_focus>0)PlayMusicTrack(music_focus-1);}
-        else if(down&HidNpadButton_R){if(music_focus+1<static_cast<int>(music_tracks.size()))PlayMusicTrack(music_focus+1);}
+        if(down&HidNpadButton_L){PreviousMiniMusic();}
+        else if(down&HidNpadButton_R){
+            if(music_owned)NextMiniMusic();
+            else if(music_focus+1<static_cast<int>(music_tracks.size()))PlayMusicTrack(music_focus+1);
+        }
         else if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))music_focus=std::max(0,music_focus-1);
         else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))music_focus=std::min(static_cast<int>(music_tracks.size())-1,music_focus+1);
     }
@@ -243,7 +265,7 @@ namespace ul::menu::ui {
         }
         FillShape(r,{29,42,61,255},1190,250,630,650,32);
         Glyph(r,"volume",1410,315,140);
-        Button(r,1230,475,550,62,music_repeat?"Repeat library: On":"Repeat library: Off",false,[this](){CycleMusicRepeat();});
+        Button(r,1230,475,550,62,music_repeat_one?"Repeat: Track":music_repeat?"Repeat: Library":"Repeat: Off",false,[this](){CycleMusicRepeat();});
         Label(r,"Now playing",1230,550,37,550);
         const bool playing=music_owned&&Mix_PlayingMusic();
         Label(r,playing&&music_current>=0&&music_current<static_cast<int>(music_tracks.size())?music_tracks[music_current]:"No track playing",1230,600,37,550);
@@ -251,8 +273,10 @@ namespace ul::menu::ui {
         Label(r,"Player volume  "+std::to_string(music_volume)+"%",1230,715,30,550);
         FillShape(r,{65,78,99,255},1230,762,550,9,4);
         if(music_volume)FillShape(r,{110,207,162,255},1230,762,550*music_volume/100,9,4);
-        Button(r,1230,800,265,75,playing&&!Mix_PausedMusic()?"Pause":"Play",false,[this](){PlayMusicTrack(music_owned&&music_current>=0?music_current:music_focus);});
-        Button(r,1515,800,265,75,"Stop",false,[this](){StopMusic(true);});
+        Button(r,1230,800,125,75,"Prev",false,[this](){PreviousMiniMusic();});
+        Button(r,1365,800,145,75,playing&&!Mix_PausedMusic()?"Pause":"Play",false,[this](){PlayMusicTrack(music_owned&&music_current>=0?music_current:music_focus);});
+        Button(r,1520,800,125,75,"Next",false,[this](){if(music_owned)NextMiniMusic();else if(music_focus+1<static_cast<int>(music_tracks.size()))PlayMusicTrack(music_focus+1);});
+        Button(r,1655,800,125,75,"Stop",false,[this](){StopMusic(true);});
         if(!music_error.empty())Label(r,music_error,100,925,30,1710);
         Hint(r,100,1010,260,"A","Play / pause");Hint(r,380,1010,240,"LR","Tracks");Hint(r,640,1010,260,"X","Stop");Hint(r,920,1010,260,"Y","Refresh");
         Label(r,"+ Repeat  /  Left-right volume",1240,1016,27,580);
@@ -1606,6 +1630,10 @@ namespace ul::menu::ui {
             int clock=0;if(fscanf(fp," Clock %d",&clock)==1)clock_12h=clock==1;
             int sound=0;if(fscanf(fp," Sounds %d",&sound)==1)system_sounds=sound==1;
             unsigned n=0;if(fscanf(fp," LaunchPrefs %u",&n)==1&&n<=512)for(unsigned i=0;i<n;++i){unsigned long long id=0;unsigned flags=0;if(fscanf(fp,"%llx %u",&id,&flags)!=2)break;if(id&&flags>0&&flags<=3)launch_prefs[static_cast<u64>(id)]=flags;}
+            int volume=65,repeat=0;
+            if(fscanf(fp," Music %d %d",&volume,&repeat)==2){
+                music_volume=std::clamp(volume,0,100);music_repeat=repeat==1;music_repeat_one=repeat==2;
+            }
         }
         fclose(fp);
     }
@@ -1617,6 +1645,7 @@ namespace ul::menu::ui {
         for(auto id:favorites)if(fprintf(fp,"%016llx\n",static_cast<unsigned long long>(id))<0)ok=false;
         if(fprintf(fp,"Dock %d\nAccent %d\nClock %d\nSounds %d\nLaunchPrefs %u\n",dock_shortcut,accent_index,int(clock_12h),int(system_sounds),static_cast<unsigned>(launch_prefs.size()))<0)ok=false;
         for(const auto &v:launch_prefs)if(fprintf(fp,"%016llx %u\n",static_cast<unsigned long long>(v.first),v.second)<0)ok=false;
+        if(fprintf(fp,"Music %d %d\n",music_volume,music_repeat_one?2:music_repeat?1:0)<0)ok=false;
         if(fclose(fp)!=0)ok=false;
         if(ok && rename(temp.c_str(),PrefsPath())==0)return;
         remove(temp.c_str());g_MenuApplication->ShowNotification("Could not save appearance settings");
