@@ -1,0 +1,51 @@
+name: Build GlassNX Browser
+on:
+  workflow_dispatch:
+  push:
+    branches: [glassnx]
+    paths:
+      - 'browser/**'
+      - '.github/workflows/browser.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test host blocking policy
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror browser/test_policy.c -o /tmp/browser-policy
+          /tmp/browser-policy
+      - name: Checkout exact independent browser source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t spec < browser/upstream.txt
+          git init "$RUNNER_TEMP/netsurf-switch"
+          git -C "$RUNNER_TEMP/netsurf-switch" remote add origin "${spec[0]}"
+          git -C "$RUNNER_TEMP/netsurf-switch" fetch --depth=1 origin "${spec[1]}"
+          git -C "$RUNNER_TEMP/netsurf-switch" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/netsurf-switch" rev-parse HEAD)" = "${spec[1]}"
+          python3 browser/apply.py "$RUNNER_TEMP/netsurf-switch"
+      - name: Preserve corresponding patched source
+        run: |
+          mkdir -p "$RUNNER_TEMP/browser-dist"
+          tar --exclude=.git -czf "$RUNNER_TEMP/browser-dist/GlassNX-Browser-source.tar.gz" -C "$RUNNER_TEMP" netsurf-switch
+          cp browser/upstream.txt "$RUNNER_TEMP/browser-dist/UPSTREAM.txt"
+      - name: Build upstream cross compiler environment
+        run: docker build -t glassnx-browser "$RUNNER_TEMP/netsurf-switch/tools-switch"
+      - name: Compile independent NRO
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/netsurf-switch:/src/netsurf-switch" glassnx-browser bash ./tools-switch/build.sh
+          test -s "$RUNNER_TEMP/netsurf-switch/netsurf/switch-dist/netsurf.nro"
+          cp "$RUNNER_TEMP/netsurf-switch/netsurf/switch-dist/netsurf.nro" "$RUNNER_TEMP/browser-dist/GlassNX-Browser.nro"
+          cp "$RUNNER_TEMP/netsurf-switch/netsurf/COPYING" "$RUNNER_TEMP/browser-dist/COPYING"
+          cd "$RUNNER_TEMP/browser-dist"
+          sha256sum GlassNX-Browser.nro > GlassNX-Browser.nro.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassNX-Browser-experimental
+          path: ${{ runner.temp }}/browser-dist/
+          if-no-files-found: error

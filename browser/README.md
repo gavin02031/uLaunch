@@ -1,0 +1,25 @@
+# GlassNX Browser (experimental)
+Independent Nintendo Switch NRO, based on the pinned etonedemid/netsurf-switch
+tree (NetSurf GPLv2). Built separately from HOME, preserving upstream license
+and corresponding patched source. Do not link into the HOME executable.
+
+This initial build adds a small hostname-based ad filter (label-boundary
+matching), disables scripted window.open, and rejects cross-host network
+redirects and HTTPS downgrades. Same-host redirects remain supported.
+These are deliberately conservative defaults: some legitimate sign-ins,
+CDN redirects and content may fail. They are not a complete ad blocker or
+a defense against all script-driven navigation. No DNS or firmware change
+is needed. No site-specific integration, credentials, or catalogs included.
+
+Upstream currently aborts non-media downloads. This build does not change
+that handler or implement automatic download interception; the existing
+GlassNX verified catalog queue is separate. Future general authorized file
+handoff requires explicit confirmation, an independently verified size and
+digest, and safe staging; no automatic installation.
+
+Build from the separate Build GlassNX Browser workflow. The artifact is
+experimental until compiled and tested on actual Switch hardware. Once
+validated, copy the NRO to /switch/GlassNX-Browser/GlassNX-Browser.nro and
+launch it through the normal homebrew launcher. Native HOME integration,
+configurable blocking, full redirect handling, and modern web compatibility
+are not yet complete.
