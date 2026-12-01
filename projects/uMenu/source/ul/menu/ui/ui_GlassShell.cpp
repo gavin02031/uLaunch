@@ -3149,10 +3149,10 @@ namespace ul::menu::ui {
                 hits.push_back({c.x,c.y,c.w,c.h,[this,i,action=c.action](){focus=static_cast<int>(i);action();}});
             }
             Hint(r,70,1000,190,"A","Select");
-            if(control&&focus==11){Hint(r,930,1000,230,"Y","Next track");Hint(r,1180,1000,220,"X","Stop");}
             if(control){
                 Hint(r,275,1000,355,"LRD",focus<2?"Adjust slider":"Navigate");
                 Hint(r,650,1000,290,"UD","Navigate");Hint(r,960,1000,200,"B","Back");
+                if(focus==11){Hint(r,1180,1000,285,"Y","Next track");Hint(r,1480,1000,230,"X","Stop");}
             }else{
                 Hint(r,275,1000,190,"B","Back");Hint(r,485,1000,410,"ZLZR","Quick controls");Hint(r,915,1000,270,"+","Activity");
             }
