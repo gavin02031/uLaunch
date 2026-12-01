@@ -14,8 +14,21 @@ namespace ul::glassnx {
                 (std::uint32_t(std::uint8_t(b[i+2]))<<8)|std::uint32_t(std::uint8_t(b[i+3]));
         };
         if(be(8)!=13)return false;
-        w=be(16);h=be(20);
-        return w>0&&h>0&&w<=1280&&h<=720;
+        const auto width=be(16),height=be(20);
+        if(!width||!height||width>1280||height>720)return false;
+        const auto depth=std::uint8_t(b[24]),type=std::uint8_t(b[25]);
+        const bool valid_depth=type==0?(depth==1||depth==2||depth==4||depth==8||depth==16):
+            type==3?(depth==1||depth==2||depth==4||depth==8):
+            (type==2||type==4||type==6)&&(depth==8||depth==16);
+        if(!valid_depth||b[26]!=0||b[27]!=0||std::uint8_t(b[28])>1)return false;
+        std::uint32_t crc=0xffffffffu;
+        for(std::size_t i=12;i<29;++i){
+            crc^=std::uint8_t(b[i]);
+            for(unsigned bit=0;bit<8;++bit)crc=(crc>>1)^((crc&1)?0xedb88320u:0u);
+        }
+        if((crc^0xffffffffu)!=be(29))return false;
+        w=width;h=height;
+        return true;
     }
     // Split at UTF-8 codepoint boundaries; prefer word breaks.
     inline std::vector<std::string> StoreDescriptionLines(const std::string &s,std::size_t width=53,std::size_t max=5){
