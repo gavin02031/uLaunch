@@ -2485,8 +2485,19 @@ namespace ul::menu::ui {
             const auto rate=store_rates.RecentRate();
             const auto eta=store_rates.Eta(received,total);
             const int fill=total?static_cast<int>(1250.0*double(std::min(received,total))/double(total)):0;
-            Label(r,store_active>=0&&store_active<static_cast<int>(store_queue.size())?store_queue[store_active].item.name:"No active download",510,305,42,1250);
-            Label(r,store_job&&store_job->rehashing.load()?"Checking saved data...":total?std::to_string(received/1048576)+" / "+std::to_string((total+1048575)/1048576)+" MiB  |  "+std::to_string(static_cast<u64>(rate/1024))+" KiB/s  |  "+(eta?std::to_string((eta+59)/60)+" min remaining":"Estimating"):"Start a queued item to download",510,374,30,1200);
+            const bool active=store_active>=0&&store_active<static_cast<int>(store_queue.size());
+            const int preview=active?store_active:store_focus;
+            const bool has_preview=preview>=0&&preview<static_cast<int>(store_queue.size());
+            if(has_preview){
+                const auto &item=store_queue[preview].item;
+                const auto art=store_download_art.find(item.sha256);
+                FillShape(r,{29,43,65,255},510,294,120,120,14);
+                if(art!=store_download_art.end())RoundedArt(r,art->second,510,294,120,120,14);
+                else Glyph(r,item.type=="homebrew"?"apps":"folder",540,324,60);
+            }
+            const int label_x=has_preview?655:510;
+            Label(r,active?store_queue[store_active].item.name:has_preview?store_queue[preview].item.name:"No active download",label_x,305,42,1780-label_x);
+            Label(r,store_job&&store_job->rehashing.load()?"Checking saved data...":total?std::to_string(received/1048576)+" / "+std::to_string((total+1048575)/1048576)+" MiB  |  "+std::to_string(static_cast<u64>(rate/1024))+" KiB/s  |  "+(eta?std::to_string((eta+59)/60)+" min remaining":"Estimating"):has_preview?store_queue[preview].status+"  /  "+std::to_string((store_queue[preview].item.bytes+1048575)/1048576)+" MiB":"Start a queued item to download",label_x,374,30,1780-label_x);
             FillShape(r,{70,86,110,255},520,435,1250,15,7);if(fill)FillShape(r,{92,184,232,255},520,435,fill,15,7);
             FillShape(r,{25,42,63,255},520,475,1250,105,8);
             const double peak=std::max(1.0,store_rates.Peak());
