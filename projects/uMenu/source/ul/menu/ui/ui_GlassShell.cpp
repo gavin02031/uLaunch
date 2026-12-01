@@ -683,7 +683,7 @@ namespace ul::menu::ui {
     void GlassShell::CloseHub(){
         if(!hub_mode)return;
         if(hub_mode==15){storage_titles.clear();storage_all_titles.clear();storage_focus=0;}
-        if(hub_mode==16){StopStoreWork();store_download_art.clear();store_detail=false;store_cover.reset();store_product={};store_catalog={};store_visible.clear();}
+        if(hub_mode==16){StopStoreWork();store_download_art.clear();store_art_checked.clear();store_detail=false;store_cover.reset();store_product={};store_catalog={};store_visible.clear();}
         // Keep the local player alive when navigating within the HOME shell.
         // StopAudioForTransition still owns native applet/game/sleep teardown.
         hub_mode=0;hub_focus=0;hub_id=0;power_pending=0;hits.clear();touched=true;
@@ -2174,7 +2174,7 @@ namespace ul::menu::ui {
     }
     void GlassShell::PollStore(){
         if(!store_job||!store_job->done.load(std::memory_order_acquire))return;
-        store_job->Join();store_status=store_job->message;
+        store_job->Join();if(!store_job->IsCacheOnly())store_status=store_job->message;
         const bool advance=store_auto&&store_job->IsDownload()&&store_job->success;
         if(store_job->IsQueueArtwork()){
             if(store_job->success&&!store_job->cancel.load()){
@@ -2342,6 +2342,7 @@ namespace ul::menu::ui {
     }
     void GlassShell::StartStoreDownload(int selected){
         const int index=selected>=0?selected:store_focus;
+        if(store_job&&store_job->IsCacheOnly()){store_job->Stop();PollStore();}
         if(store_job||!store_queue_ok||Conservative()||index<0||index>=static_cast<int>(store_queue.size())){store_auto=false;return;}
         auto &q=store_queue[index];if(q.status=="Verified"){store_auto=false;return;}
         const auto old=q.status;q.status="Downloading";
@@ -2399,7 +2400,20 @@ namespace ul::menu::ui {
         Button(r,1365,810,455,82,"X  Enter address",false,[this](){BrowserEdit(true);});
         Label(r,"Web downloads are not intercepted. Verified catalogs use Downloads.",470,931,30,1350);
     }
+    void GlassShell::RestoreDownloadArtwork(){
+        if(store_job||store_auto||Conservative()||store_tab!=4)return;
+        const int start=(store_focus/3)*3;
+        for(int i=start;i<start+3&&i<static_cast<int>(store_queue.size());++i){
+            const auto &item=store_queue[i].item;
+            if(store_download_art.count(item.sha256)||std::find(store_art_checked.begin(),store_art_checked.end(),item.sha256)!=store_art_checked.end())continue;
+            store_art_checked.push_back(item.sha256);
+            store_job=std::make_unique<store::Job>();
+            if(!store_job->StartQueueArtwork(item,true))store_job.reset();
+            return;
+        }
+    }
     void GlassShell::LoadDownloadArtwork(){
+        if(store_job&&store_job->IsCacheOnly()){store_job->Stop();PollStore();}
         if(store_job||Conservative()||store_focus<0||store_focus>=static_cast<int>(store_queue.size()))return;
         const auto &item=store_queue[store_focus].item;
         if(store_download_art.count(item.sha256)){store_status="Artwork already loaded";return;}
@@ -2447,6 +2461,7 @@ namespace ul::menu::ui {
     }
     void GlassShell::RenderStore(Renderer &r){
         PollStore();
+        RestoreDownloadArtwork();
         if(store_job&&store_job->IsDownload()){
             const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-store_started).count();
             store_rates.Update(store_job->network_received.load(),static_cast<u64>(std::max<decltype(ms)>(0,ms)));

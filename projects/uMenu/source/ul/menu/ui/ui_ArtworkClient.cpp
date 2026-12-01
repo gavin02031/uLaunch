@@ -121,15 +121,19 @@ namespace ul::menu::art {
         }
         if(out.empty()){error=hero?"No compatible landscape heroes found.":"No 512 x 512 or 1024 x 1024 static covers found.";return false;}return true;
     }
-    bool DownloadPicture(const ArtworkHero &item,bool hero,std::string &data,std::string &error){
-        if(!Fetch(item.url,false,3*1024*1024,data,error))return false;
+    bool ValidatePicture(const std::string &data,bool hero){
+        if(data.size()>3*1024*1024)return false;
         int w=0,h=0;
         if(data.size()>=24&&memcmp(data.data(),"\x89PNG\r\n\x1a\n",8)==0&&memcmp(data.data()+12,"IHDR",4)==0){
             auto be=[&](size_t i){return (uint32_t(uint8_t(data[i]))<<24)|(uint32_t(uint8_t(data[i+1]))<<16)|(uint32_t(uint8_t(data[i+2]))<<8)|uint32_t(uint8_t(data[i+3]));};
             const auto pw=be(16),ph=be(20);
             if(pw<=1920&&ph<=1920){w=int(pw);h=int(ph);}
         } else JpegSize(data,w,h);
-        if(hero?!ul::glassnx::IsHeroSource(w,h):!ul::glassnx::IsSquareCover(w,h)){error="Downloaded artwork does not match the required dimensions.";data.clear();return false;}
+        return hero?ul::glassnx::IsHeroSource(w,h):ul::glassnx::IsSquareCover(w,h);
+    }
+    bool DownloadPicture(const ArtworkHero &item,bool hero,std::string &data,std::string &error){
+        if(!Fetch(item.url,false,3*1024*1024,data,error))return false;
+        if(!ValidatePicture(data,hero)){error="Downloaded artwork does not match the required dimensions.";data.clear();return false;}
         return true;
     }
     bool SavePicture(const std::string &path,const std::string &data,std::string &error){

@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <cctype>
 #include <ul/glassnx/StoreArtwork.hpp>
+#include <ul/glassnx/StoreArtCache.hpp>
 #include <unistd.h>
 #include <switch/crypto/sha256.h>
 #include <curl/curl.h>
@@ -269,9 +270,9 @@ namespace ul::menu::store {
         if(started||!StoreHttpsUrl(source))return false;
         catalog=false;artwork=true;url=source;total=0;return Start();
     }
-    bool Job::StartQueueArtwork(const StoreItem &entry){
+    bool Job::StartQueueArtwork(const StoreItem &entry,bool local_only){
         if(started||entry.name.empty()||entry.name.size()>128)return false;
-        catalog=false;artwork=true;queue_artwork=true;item=entry;total=0;return Start();
+        catalog=false;artwork=true;queue_artwork=true;cache_only=local_only;item=entry;total=0;return Start();
     }
     bool Job::StartDownload(const StoreItem &entry){
         if(started||!StoreSafeId(entry.id)||!StoreHttpsUrl(entry.url))return false;
@@ -282,6 +283,14 @@ namespace ul::menu::store {
     void Job::Execute(){
         if(!MakeRoot()){message="Cannot create Store folder";return;}
         if(queue_artwork){
+            const auto file=StoreArtCacheFile(item.sha256);
+            const auto path=Path(file.c_str());
+            std::string blob;
+            if(!file.empty()&&Read(path,StoreArtCacheLimit+64,blob)&&StoreArtCacheUnpack(blob,item.sha256,artwork_data)&&art::ValidatePicture(artwork_data,false)){
+                success=true;message="Cached artwork loaded";return;
+            }
+            artwork_data.clear();
+            if(cache_only||cancel.load()){message="No cached artwork";return;}
             std::vector<art::ArtworkGame> games;
             if(!art::FindArtworkGames(item.name,games,message)||cancel.load())return;
             auto folded=[](std::string name){for(char &c:name)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));return name;};
@@ -291,7 +300,11 @@ namespace ul::menu::store {
             std::vector<art::ArtworkHero> pics;
             if(!art::FindPictures(match->id,false,pics,message)||cancel.load())return;
             if(!art::DownloadPicture(pics.front(),false,artwork_data,message)||cancel.load())return;
-            success=true;message="Download artwork loaded";return;
+            const auto packed=StoreArtCachePack(item.sha256,artwork_data);
+            struct statvfs sv{};
+            const bool space=statvfs("sdmc:/",&sv)==0&&sv.f_frsize&&static_cast<u64>(sv.f_bavail)*sv.f_frsize>=packed.size()+Reserve;
+            const bool cached=!file.empty()&&!packed.empty()&&space&&Save(path,packed);
+            success=true;message=cached?"Artwork saved to SD cache":"Artwork loaded (cache unavailable)";return;
         }
         if(artwork){
             Transfer t{*this};t.limit=StoreArtworkLimit;

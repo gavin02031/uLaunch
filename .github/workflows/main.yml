@@ -162,6 +162,11 @@ jobs:
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/browser.cpp -o /tmp/glassnx-browser-test
         /tmp/glassnx-browser-test
 
+    - name: Validate bounded download artwork cache
+      run: |
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/store_art_cache.cpp -o /tmp/glassnx-art-cache-test
+        /tmp/glassnx-art-cache-test
+
     - name: Validate release notes
       run: python3 tools/glassnx_release_notes.py test
 
