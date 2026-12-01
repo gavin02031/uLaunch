@@ -42,7 +42,7 @@ namespace ul::man::ui {
                 auto glass=[&](int x,int y,int w,int h) {
                     ul::glassnx::DrawSurface(r,x,y,w,h,40,{143,161,223,84});
                 };
-                glass(70,230,550,680);glass(665,230,1185,680);
+                glass(70,240,500,660);glass(610,240,1240,660);
                 r->RenderRoundedRectangleFill({122,145,218,80},118,282,155,155,42);
                 r->RenderRoundedRectangleFill({220,232,255,145},145,310,82,80,25);
                 r->RenderRoundedRectangleFill({110,150,220,220},177,342,75,76,23);
@@ -100,14 +100,13 @@ namespace ul::man::ui {
             t->SetColor({238,244,255,255});t->SetFont(pu::ui::MakeDefaultFontName(size));
             this->Add(t);
         };
-        label(75,48,"GlassNX",64);
-        label(78,136,"System management",35);
-        label(118,480,"Recovery",45);
-        label(118,557,"Manage HOME",35);
-        label(118,613,"Restore or repair",35);
-        label(118,669,"Keep your saves",35);
-        label(118,780,"Native Switch runtime",35);
-        label(705,268,"System actions",45);
+        label(75,48,IsGlassRecoveryMode()?"GlassNX Recovery":"GlassNX Manager",64);
+        label(118,470,IsGlassRecoveryMode()?"Recovery":"System",45);
+        label(118,548,GlassUpdatePending()?"Update interrupted":"HOME management",35);
+        label(118,608,"Update & repair",35);
+        label(118,668,"Saves preserved",35);
+        label(118,787,"Native Switch runtime",35);
+        label(655,270,"System actions",45);
         label(735,965,"A  Select       +  Exit",35);
         this->info_text = pu::ui::elm::TextBlock::New(0, InfoTextY, "...");
         this->ResetInfoText();
@@ -121,7 +120,7 @@ namespace ul::man::ui {
         this->update_download_bar->SetVisible(false);
         this->Add(this->update_download_bar);
 
-        this->options_menu = pu::ui::elm::Menu::New(695, MenuY, 1125, MenuColor, MenuFocusColor, MenuItemSize, MenuItemCount);
+        this->options_menu = pu::ui::elm::Menu::New(645, MenuY, 1170, MenuColor, MenuFocusColor, MenuItemSize, MenuItemCount);
         
         this->activate_menu_item = pu::ui::elm::MenuItem::New(GetStatus());
         this->activate_menu_item->SetColor(MenuItemColor);
@@ -138,7 +137,7 @@ namespace ul::man::ui {
         this->reset_cache_menu_item->AddOnKey(std::bind(&MainMenuLayout::resetCache_DefaultKey, this));
         this->options_menu->AddItem(this->reset_cache_menu_item);
         
-        this->update_menu_item = pu::ui::elm::MenuItem::New("Update Center / Recovery");
+        this->update_menu_item = pu::ui::elm::MenuItem::New("Software Update & Recovery");
         this->update_menu_item->SetColor(MenuItemColor);
         this->update_menu_item->AddOnKey(std::bind(&MainMenuLayout::update_DefaultKey,this));
         this->options_menu->AddItem(this->update_menu_item);
@@ -299,6 +298,12 @@ namespace ul::man::ui {
             return;
         }
         if(choice!=0&&choice!=1)return;
+        if(!IsGlassRecoveryMode()){
+            std::string handoff;
+            const bool ready=PrepareGlassRecovery(handoff);
+            g_MainApplication->CreateShowDialog(ready?"Continue in Recovery":"Recovery unavailable",handoff,{"OK"},true);
+            return;
+        }
         const auto confirm=g_MainApplication->CreateShowDialog(choice==0?"Install update?":"Restore previous version?",
             "Confirm that all games are closed. Keep your SD card inserted and console charged. Your saves and themes will not be replaced.",{"Continue","Cancel"},true);
         if(confirm!=0)return;
@@ -306,7 +311,15 @@ namespace ul::man::ui {
         this->info_text->SetText(choice==0?"Validating and installing update...":"Restoring previous files...");
         g_MainApplication->CallForRenderWithRenderOver([](auto &){return true;});
         std::string message;
-        const bool ok=choice==0?InstallGlassUpdate(message):RestoreGlassUpdate(message);
+        this->update_download_bar->SetProgress(0);
+        this->update_download_bar->SetVisible(true);
+        const InstallProgress progress=[&](const std::string &phase,size_t done,size_t total){
+            this->info_text->SetText(phase+"  "+std::to_string(done)+"/"+std::to_string(total));
+            this->update_download_bar->SetProgress(total?double(done)/double(total):0.0);
+            g_MainApplication->CallForRenderWithRenderOver([](auto &){return true;});
+        };
+        const bool ok=choice==0?InstallGlassUpdate(message,progress):RestoreGlassUpdate(message,progress);
+        this->update_download_bar->SetVisible(false);
         this->ResetInfoText();this->options_menu->SetVisible(true);
         this->activate_menu_item->SetName(GetStatus());this->ReloadMenu();
         if(ok) {

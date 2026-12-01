@@ -26,6 +26,8 @@ namespace ul::man {
         };
         constexpr size_t Count=sizeof(Files)/sizeof(Files[0]);
         constexpr size_t ManagerIndex=8;
+        bool RecoveryMode=false;
+        std::string Failure;
         constexpr unsigned All=(1u<<Count)-1;
         std::string W(const char *s){return std::string(Work)+s;}
         std::string W(const char *s,size_t i){return W(s)+std::to_string(i);}
@@ -57,11 +59,40 @@ namespace ul::man {
             }
             fclose(x);fclose(y);return ok;
         }
+        void RecordFailure(const char *step,const std::string &dst,int code){
+            Failure=std::string(step)+": "+dst+" (errno "+std::to_string(code)+")";
+            UL_LOG_INFO("%s",Failure.c_str());
+        }
+        void Report(const InstallProgress &progress,const std::string &phase,size_t done,size_t total){
+            if(progress)progress(phase,done,total);
+        }
         bool Replace(const std::string &src,const std::string &dst){
-            const auto tmp=dst+".gnx-new";
-            if(!Remove(tmp)||!Copy(src,tmp)||!Same(src,tmp)){Remove(tmp);return false;}
-            if(!Remove(dst)||rename(tmp.c_str(),dst.c_str())!=0){Remove(tmp);return false;}
-            return Same(src,dst);
+            // Recovery may be retried safely; untouched or already-restored files need no writes.
+            if(Exists(dst)&&Same(src,dst))return true;
+            const auto tmp=dst+".gnx-new",parked=dst+".gnx-old";
+            if(!Remove(tmp)||!Copy(src,tmp)||!Same(src,tmp)){
+                const int err=errno;Remove(tmp);RecordFailure("Stage replacement",dst,err);return false;
+            }
+            // FAT cannot reliably overwrite an existing file by rename. Park the old
+            // destination first rather than deleting the only working copy.
+            if(Exists(dst)){
+                if(!Remove(parked)||rename(dst.c_str(),parked.c_str())!=0){
+                    const int err=errno;Remove(tmp);RecordFailure("Park existing file",dst,err);return false;
+                }
+            }
+            if(rename(tmp.c_str(),dst.c_str())!=0){
+                const int err=errno;
+                if(!Exists(dst)&&Exists(parked))rename(parked.c_str(),dst.c_str());
+                Remove(tmp);RecordFailure("Activate replacement",dst,err);return false;
+            }
+            if(!Same(src,dst)){
+                RecordFailure("Verify replacement",dst,0);
+                if(Exists(parked)&&Remove(dst))rename(parked.c_str(),dst.c_str());
+                return false;
+            }
+            // Do not fail a verified replacement because a redundant old copy is locked.
+            if(!Remove(parked))RecordFailure("Clean old copy",dst,errno);
+            return true;
         }
         struct Writer {FILE *fp; uint64_t bytes=0,limit=0;uLong crc=0;};
         size_t Extract(void *arg,uint64_t offset,const void *data,size_t n){
@@ -115,7 +146,7 @@ namespace ul::man {
             fclose(fp);if(!ok)return false;
             active=a!=0;mask=m;return true;
         }
-        bool Restore(const std::string &journal,std::string &message){
+        bool Restore(const std::string &journal,std::string &message,const InstallProgress &progress){
             bool active=false;unsigned mask=0;
             if(!ReadJournal(journal,active,mask)){message="No valid recovery journal";return false;}
             for(size_t k=0;k<Count;k++)if((mask&(1u<<k))&&!Exists(W("old-",k))){message="Recovery backup incomplete";return false;}
@@ -123,22 +154,39 @@ namespace ul::man {
             if(Exists(Active)&&!Same(Active,W("old-",0))&&!Same(Active,W("new-",0))){message="Different HOME override present; recovery stopped";return false;}
             if(!Remove(Active)){message="Could not disable HOME override";return false;}
             for(size_t k=0;k<Count;k++){
+                Report(progress,"Restoring previous files",k,Count+1);
                 const bool ok=(mask&(1u<<k))?Replace(W("old-",k),Dest(k)):Remove(Dest(k));
-                if(!ok){message="Recovery incomplete; HOME disabled. Retry with GlassNXRecovery.";return false;}
+                if(!ok){message="Recovery stopped at file "+std::to_string(k+1)+"/"+std::to_string(Count)+". HOME disabled. See uManager log. "+Failure;return false;}
             }
+            Report(progress,"Restoring HOME",Count,Count+1);
             if(active&&!Replace(W("old-",0),Active)){message="Recovery files restored; HOME remains disabled. Retry recovery.";return false;}
             if(!Remove(journal)){message="Files restored but recovery journal could not be cleared";return false;}
+            Report(progress,"Recovery complete",Count+1,Count+1);
             message="Previous GlassNX files restored. Restart console.";return true;
         }
     }
+    void SetGlassRecoveryMode(bool enabled){RecoveryMode=enabled;}
+    bool IsGlassRecoveryMode(){return RecoveryMode;}
     bool GlassUpdatePending(){return Exists(W("pending"));}
-    bool RestoreGlassUpdate(std::string &message){
-        if(GlassUpdatePending())return Restore(W("pending"),message);
+    bool PrepareGlassRecovery(std::string &message){
+        if(RecoveryMode)return true;
+        if(!Replace(Dest(ManagerIndex),Recovery)){
+            message="Cannot prepare separate recovery NRO. "+Failure;return false;
+        }
+        message="Recovery is ready. Exit Manager (+), open GlassNXRecovery in Homebrew Menu, then select Install ZIP or Restore previous.";
+        return true;
+    }
+    bool RestoreGlassUpdate(std::string &message,const InstallProgress &progress){
+        if(!RecoveryMode){message="Open GlassNXRecovery to restore; the Manager executable must not be running.";return false;}
+        Failure.clear();
+        if(GlassUpdatePending())return Restore(W("pending"),message,progress);
         if(!Exists(W("last"))){message="No previous update backup";return false;}
         if(rename(W("last").c_str(),W("pending").c_str())!=0){message="Cannot start recovery";return false;}
-        return Restore(W("pending"),message);
+        return Restore(W("pending"),message,progress);
     }
-    bool InstallGlassUpdate(std::string &message){
+    bool InstallGlassUpdate(std::string &message,const InstallProgress &progress){
+        if(!RecoveryMode){message="Open GlassNXRecovery to install; the Manager executable must not be running.";return false;}
+        Failure.clear();
         if(GlassUpdatePending()){message="Interrupted update detected. Restore previous version first.";return false;}
         if(!IsBasePresent()||!Exists(Dest(ManagerIndex))){message="Current GlassNX installation incomplete";return false;}
         const bool active=IsSystemActive();
@@ -146,32 +194,39 @@ namespace ul::man {
         if(mkdir("sdmc:/glassnx/update-work",0777)!=0&&errno!=EEXIST){message="Cannot create update workspace";return false;}
         // Backups are replaced only before any live files are changed.
         if(!Remove(W("last"))){message="Cannot clear old recovery journal";return false;}
+        Report(progress,"Validating update archive",0,Count*2+3);
         if(!Stage(message))return false;
         unsigned mask=0;
         for(size_t k=0;k<Count;k++){
+            Report(progress,"Backing up installed files",k+1,Count*2+3);
             if(Exists(Dest(k))){
                 if(!Copy(Dest(k),W("old-",k))||!Same(Dest(k),W("old-",k))){message="Backup failed; installation unchanged";return false;}
                 mask|=1u<<k;
             } else if(k!=Count-1){message="Required installed file missing";return false;}
         }
-        // A separate executable remains available if the manager replacement is interrupted.
-        if(!Replace(W("old-",ManagerIndex),Recovery)){message="Could not create recovery manager";return false;}
+        // The separate recovery executable is already running. Never replace it here.
+        if(!Exists(Recovery)){message="Recovery NRO missing; no changes made";return false;}
         if(!WriteJournal(active,mask)){message="Could not create recovery journal";return false;}
         if(active&&!Remove(Active)){message="Could not disable HOME; restore using manager";return false;}
-        for(size_t k=0;k<Count;k++)if(!Replace(W("new-",k),Dest(k))){
+        for(size_t k=0;k<Count;k++){
+            Report(progress,"Installing verified files",Count+k+1,Count*2+3);
+            if(Replace(W("new-",k),Dest(k)))continue;
+            const auto install_error=Failure;
             std::string recovery;
-            const bool restored=Restore(W("pending"),recovery);
-            message=restored?"Update failed; previous files restored":recovery;
+            const bool restored=Restore(W("pending"),recovery,progress);
+            message=restored?"Update failed; previous files restored. "+install_error:recovery;
             return false;
         }
         // Enable only after all new binaries were verified. Preserve disabled state.
+        Report(progress,"Activating verified HOME",Count*2+1,Count*2+3);
         if(active&&!Replace(W("new-",0),Active)){
             std::string recovery;
-            const bool restored=Restore(W("pending"),recovery);
+            const bool restored=Restore(W("pending"),recovery,progress);
             message=restored?"Activation failed; previous files restored":recovery;return false;
         }
         if(rename(W("pending").c_str(),W("last").c_str())!=0){message="Files installed; recovery journal remains. Restore or reboot carefully.";return false;}
         Remove(Package);
+        Report(progress,"Update complete",Count*2+3,Count*2+3);
         message="GlassNX updated. Previous files backed up. Restart console.";return true;
     }
 }

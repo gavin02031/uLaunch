@@ -149,5 +149,15 @@
       "Retained existing six activity milestones, cinematic game pages and online updater."
     ],
     "limitations": "Experimental save adapter: only Super Mario Odyssey slot 1 (File1.bin), supported little-endian BYML v3 saves, and closed games. No live in-game tracking, online rarity or proof against modified saves. Initial history is imported silently. Unsupported saves and denied permissions show an error instead of awarding goals. Hardware validation required."
+  },
+  "GlassNX-v0.43.1": {
+    "title": "Recovery & Manager Refresh",
+    "changes": [
+      "Separate recovery NRO performs installation and rollback without overwriting the running Manager.",
+      "Preserve previous file during replacement and skip already restored files.",
+      "Show file-specific failure details and stage-based installation progress.",
+      "Refresh Manager panels and show all five system actions."
+    ],
+    "limitations": "Manual migration from older updater required. This is a safety repair preview; hardware recovery and reboot tests remain necessary. Do not install using the old in-app installer."
   }
 }

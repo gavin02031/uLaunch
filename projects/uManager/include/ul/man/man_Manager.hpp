@@ -1,6 +1,7 @@
 
 #pragma once
 #include <ul/ul_Include.hpp>
+#include <functional>
 
 namespace ul::man {
 
@@ -12,8 +13,12 @@ namespace ul::man {
 
     bool ActivateSystem();
     bool DeactivateSystem();
-    bool InstallGlassUpdate(std::string &message);
-    bool RestoreGlassUpdate(std::string &message);
+    using InstallProgress = std::function<void(const std::string &,size_t,size_t)>;
+    void SetGlassRecoveryMode(bool enabled);
+    bool IsGlassRecoveryMode();
+    bool PrepareGlassRecovery(std::string &message);
+    bool InstallGlassUpdate(std::string &message,const InstallProgress &progress={});
+    bool RestoreGlassUpdate(std::string &message,const InstallProgress &progress={});
     bool GlassUpdatePending();
 
     struct Version {
