@@ -115,6 +115,12 @@ jobs:
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/update_preflight.cpp -o /tmp/glassnx-preflight-test
         /tmp/glassnx-preflight-test
 
+    - name: Validate Store catalog schema (v0.45 foundation)
+      run: |
+        git submodule update --init libs/json
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include -Ilibs/json/single_include/nlohmann tests/store_catalog.cpp -o /tmp/glassnx-store-test
+        /tmp/glassnx-store-test
+
     - name: Validate release notes
       run: python3 tools/glassnx_release_notes.py test
 

@@ -1,4 +1,5 @@
 #include <ul/menu/ui/ui_Common.hpp>
+#include <ul/glassnx/Brand.hpp>
 #include <ul/menu/ui/ui_MenuApplication.hpp>
 #include <ul/menu/ui/ui_MainMenuLayout.hpp>
 #include <ul/menu/ui/ui_MenuApplication.hpp>
@@ -307,7 +308,7 @@ namespace ul::menu::ui {
         g_MenuApplication->Finalize();
     }
     void ShowAboutDialog() {
-        g_MenuApplication->DisplayDialog("GlassNX v0.43.1", "Native Liquid Glass HOME replacement. Based on XorTroll's uLaunch.\nhttps://github.com/gavin02031/uLaunch/tree/glassnx", { GetLanguageString("ok") }, true);
+        g_MenuApplication->DisplayDialog(ul::glassnx::VersionTitle, "Native Liquid Glass HOME replacement. Based on XorTroll's uLaunch.\nhttps://github.com/gavin02031/uLaunch/tree/glassnx", { GetLanguageString("ok") }, true);
     }
 
     void ShowSettingsMenu() {
