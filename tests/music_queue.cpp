@@ -18,4 +18,14 @@ int main(){
     }
     q.Reset(513,0,rng);assert(q.Current()==-1);
     q.Reset(3,-1,rng);assert(q.Current()==-1);
+    for(unsigned seed=0;seed<128;seed++){
+        rng.seed(seed);
+        for(int n=1;n<=512;n+=7){
+            q.Reset(n,seed%n,rng);
+            std::set<int> unique{q.Current()};
+            for(int j=1;j<n;j++)assert(unique.insert(q.Next()).second);
+            assert(q.Next()==-1&&unique.size()==static_cast<std::size_t>(n));
+            const int old=q.Current(),next=q.Restart(rng);assert(n==1||next!=old);
+        }
+    }
 }

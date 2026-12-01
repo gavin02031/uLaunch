@@ -256,7 +256,12 @@ namespace ul::menu::ui {
             if(next>=static_cast<int>(music_tracks.size()))next=music_repeat?0:-1;
         }
         if(next>=0){
-            PlayMusicTrack(next);
+            // Repeating a one-track library must restart, not trigger the
+            // play/pause toggle used when the user selects the current row.
+            if(next==music_current&&music_owned&&music_handle&&Mix_PlayingMusic()){
+                Mix_RewindMusic();
+                if(Mix_PausedMusic())Mix_ResumeMusic();
+            }else PlayMusicTrack(next);
             if(music_current!=next||!Mix_PlayingMusic()){
                 StopMusic(true);music_error="Unable to play next track";
             }
@@ -318,11 +323,20 @@ namespace ul::menu::ui {
         Button(r,1510,90,300,80,"B  Back",false,[this](){CloseHub();});
         Label(r,spotify_installed?"Switify detected":"Optional external player",1265,185,27,500,true);
         const int start=(music_focus/6)*6;
+        if(music_tracks.empty()){
+            Surface(r,100,250,1050,350,28,{40,58,89,200});
+            Glyph(r,"volume",570,290,95);
+            Label(r,"Your music library is empty",625,410,42,950,true);
+            Label(r,"Copy MP3, FLAC, OGG or WAV files to /glassnx/music",625,478,27,940,true);
+            Button(r,420,530,410,60,"Y  Refresh library",false,[this](){ScanMusic();RefreshSpotify();});
+        }
         for(int i=0;i<6&&start+i<static_cast<int>(music_tracks.size());++i){
             const int idx=start+i,y=250+i*110;
             FillShape(r,idx==music_focus?AccentColor({52,79,113,255}):pu::ui::Color{29,42,61,255},100,y,1050,97,22);
             if(idx==music_focus)OutlineShape(r,{225,239,255,235},100,y,1050,97,22);
-            Label(r,music_tracks[idx],130,y+25,37,920);
+            auto title=music_tracks[idx];const auto dot=title.find_last_of('.');
+            if(dot!=std::string::npos)title.resize(dot);
+            Label(r,title,130,y+25,37,920);
             if(idx==music_current&&music_owned)Label(r,Mix_PausedMusic()?"II":Mix_PlayingMusic()?">":"-",1090,y+32,27,55);
             hits.push_back({100,y,1050,97,[this,idx](){music_focus=idx;PlayMusicTrack(idx);}});
         }
