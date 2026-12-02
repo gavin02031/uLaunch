@@ -2493,9 +2493,9 @@ namespace ul::menu::ui {
         if(store_job||Conservative())return;
         const auto &bookmark=browser_bookmarks[browser_focus];
         const auto host=ul::glassnx::BrowserHost(bookmark);
-        std::vector<std::string> scopes={"All sites"};
-        if(!host.empty())scopes.push_back(host);
-        scopes.push_back("Cancel");
+        const std::vector<std::string> scopes=host.empty()
+            ?std::vector<std::string>{"All sites","Cancel"}
+            :std::vector<std::string>{"All sites",host,"Cancel"};
         const int scope=g_MenuApplication->DisplayDialog("Browser protection","Choose the default or a redirect rule for the selected bookmark host.",scopes,true);
         if(scope==1&&!host.empty()){
             const int mode=g_MenuApplication->DisplayDialog(host,"Strict keeps redirects on this host. Balanced allows redirects to other HTTPS hosts.",{"Strict","Balanced","Use default","Cancel"},true);
