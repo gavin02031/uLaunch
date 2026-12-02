@@ -1,6 +1,8 @@
 #pragma once
 #include <switch.h>
 #include <atomic>
+#include <map>
+#include <ul/glassnx/StoreUpdates.hpp>
 #include <string>
 #include <ul/glassnx/StoreQueue.hpp>
 #include <ul/glassnx/StoreSources.hpp>
@@ -28,6 +30,8 @@ namespace ul::menu::store {
     class Job {
         Thread thread{};
         bool started=false,catalog=false,artwork=false,queue_artwork=false,cache_only=false;
+        bool update_scan=false;
+        std::vector<std::pair<std::string,std::string>> scan_items;
         std::string url;
         int source_slot=0;
         ul::glassnx::StoreItem item;
@@ -44,6 +48,9 @@ namespace ul::menu::store {
         Job(const Job&)=delete;
         Job& operator=(const Job&)=delete;
         ~Job(){Stop();}
+        std::map<std::string,ul::glassnx::StoreUpdateState> updates;
+        bool StartUpdateScan(const ul::glassnx::StoreCatalog &source);
+        bool IsUpdateScan()const{return update_scan;}
         bool StartCatalog(const std::string &source,int slot=0);
         bool StartArtwork(const std::string &source);
         bool StartQueueArtwork(const ul::glassnx::StoreItem &entry,bool local_only=false);
@@ -55,6 +62,6 @@ namespace ul::menu::store {
         bool IsQueueArtwork()const{return queue_artwork;}
         bool IsCacheOnly()const{return cache_only;}
         std::string ArtworkKey()const{return item.sha256;}
-        bool IsDownload()const{return !catalog&&!artwork;}
+        bool IsDownload()const{return !catalog&&!artwork&&!update_scan;}
     };
 }

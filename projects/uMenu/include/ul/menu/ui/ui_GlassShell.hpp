@@ -90,6 +90,9 @@ namespace ul::menu::ui {
         void ReloadStoreSource();
         void StoreSource(bool edit);
         void StoreSearch();
+        void StoreCheckUpdates();
+        std::map<std::string,ul::glassnx::StoreUpdateState> store_updates;
+        bool store_updates_ready=false,store_updates_only=false;
         bool store_detail=false;
         ul::glassnx::StoreItem store_product;
         pu::sdl2::TextureHandle::Ref store_cover;

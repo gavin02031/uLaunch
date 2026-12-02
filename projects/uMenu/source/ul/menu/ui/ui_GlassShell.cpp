@@ -686,7 +686,7 @@ namespace ul::menu::ui {
     void GlassShell::CloseHub(){
         if(!hub_mode)return;
         if(hub_mode==15){storage_titles.clear();storage_all_titles.clear();storage_focus=0;}
-        if(hub_mode==16){StopStoreWork();store_download_art.clear();store_art_checked.clear();store_detail=false;store_cover.reset();store_product={};store_catalog={};store_visible.clear();}
+        if(hub_mode==16){StopStoreWork();store_download_art.clear();store_art_checked.clear();store_detail=false;store_cover.reset();store_product={};store_catalog={};store_visible.clear();store_updates.clear();store_updates_ready=store_updates_only=false;}
         // Keep the local player alive when navigating within the HOME shell.
         // StopAudioForTransition still owns native applet/game/sleep teardown.
         hub_mode=0;hub_focus=0;hub_id=0;power_pending=0;hits.clear();touched=true;
@@ -2247,7 +2247,12 @@ namespace ul::menu::ui {
         if(!store_job||!store_job->done.load(std::memory_order_acquire))return;
         store_job->Join();if(!store_job->IsCacheOnly())store_status=store_job->message;
         const bool advance=store_auto&&store_job->IsDownload()&&store_job->success;
-        if(store_job->IsQueueArtwork()){
+        if(store_job->IsUpdateScan()){
+            if(store_job->success&&!store_job->cancel.load()){
+                store_updates=std::move(store_job->updates);store_updates_ready=true;
+                store_updates_only=true;store_focus=0;FilterStore();
+            }
+        }else if(store_job->IsQueueArtwork()){
             if(store_job->success&&!store_job->cancel.load()){
                 const auto &data=store_job->artwork_data;
                 auto rw=SDL_RWFromConstMem(data.data(),static_cast<int>(data.size()));
@@ -2309,6 +2314,10 @@ namespace ul::menu::ui {
         for(size_t i=0;i<store_catalog.items.size();++i){
             const auto &item=store_catalog.items[i];
             if(store_tab==1&&item.type!="homebrew")continue;
+            if(store_tab==1&&store_updates_only){
+                const auto it=store_updates.find(item.id);
+                if(it==store_updates.end()||it->second!=ul::glassnx::StoreUpdateState::Available)continue;
+            }
             if(store_tab==2&&item.type!="backup")continue;
             if(!query.empty()&&Fold(item.name).find(query)==std::string::npos)continue;
             store_visible.push_back(i);
@@ -2322,6 +2331,7 @@ namespace ul::menu::ui {
         store_tab=std::clamp(tab,0,5);store_focus=0;FilterStore();hits.clear();touched=true;
     }
     void GlassShell::ReloadStoreSource(){
+        store_updates.clear();store_updates_ready=store_updates_only=false;
         store_catalog={};store_source=store::SavedSource(store_slot);
         store::LoadCatalog(store_catalog,store_status,store_slot);
         for(int i=0;i<ul::glassnx::StoreSourceCount;i++)store_source_labels[i]=store::SourceLabel(i);
@@ -2350,6 +2360,18 @@ namespace ul::menu::ui {
         store_job=std::make_unique<store::Job>();
         if(!store_job->StartCatalog(url,store_slot)){store_job.reset();store_status="Could not start catalog request";return;}
         store_status="Refreshing catalog";store_started=std::chrono::steady_clock::now();
+    }
+    void GlassShell::StoreCheckUpdates(){
+        YieldStoreCache();
+        if(store_job||Conservative()||store_tab!=1)return;
+        if(store_updates_ready){
+            const int choice=g_MenuApplication->DisplayDialog("Homebrew updates","Check local versions again or change the current catalog filter.",{"Scan again",store_updates_only?"Show all homebrew":"Show updates only","Cancel"},true);
+            if(choice==1){store_updates_only=!store_updates_only;store_focus=0;FilterStore();return;}
+            if(choice!=0)return;
+        }
+        store_job=std::make_unique<store::Job>();
+        if(!store_job->StartUpdateScan(store_catalog)){store_job.reset();store_status="No homebrew entries to check";return;}
+        store_status="Checking installed versions";
     }
     void GlassShell::StoreSearch(){
         SwkbdConfig cfg;if(R_FAILED(swkbdCreate(&cfg,0)))return;
@@ -2637,6 +2659,7 @@ namespace ul::menu::ui {
             else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))browser_focus=std::min(ul::glassnx::BrowserSlots-1,browser_focus+1);
             return;
         }
+        if(store_tab==1&&(down&HidNpadButton_ZR)){StoreCheckUpdates();return;}
         if(store_tab==4&&(down&HidNpadButton_ZL)){StoreQueueOptions();return;}
         if(store_tab==4&&(down&HidNpadButton_ZR)){LoadDownloadArtwork();return;}
         if(down&HidNpadButton_X){YieldStoreCache();if(store_job){store_auto=false;store_job->cancel=true;}else if(store_tab==3)StoreSource(false);else if(store_tab==4)RemoveStoreItem();return;}
@@ -2739,11 +2762,12 @@ namespace ul::menu::ui {
             Button(r,925,915,435,78,store_auto?"Y  Stop queue":"Y  Start queue",store_auto,[this](){ToggleStoreQueue();});
             Button(r,1380,915,440,78,store_job&&!store_job->IsCacheOnly()?(store_job->IsDownload()?"X  Pause":"X  Cancel"):"X  Remove",false,[this](){YieldStoreCache();if(store_job){store_auto=false;store_job->cancel=true;}else RemoveStoreItem();});
         }else{
-            Label(r,store_tab==0?"Discover":store_tab==1?"Homebrew":"My Collection",470,190,55,1000);
+            Label(r,store_tab==0?"Discover":store_tab==1?(store_updates_only?"Homebrew updates":"Homebrew"):"My Collection",470,190,55,900);
+            if(store_tab==1)Button(r,1000,195,410,72,store_updates_ready?"ZR  Update options":"ZR  Check updates",false,[this](){StoreCheckUpdates();});
             Button(r,1430,195,390,72,store_query.empty()?"Y  Search":store_query,false,[this](){if(!store_job)StoreSearch();});
             Surface(r,470,290,1350,180,32,{168,111,76,200});
             Label(r,store_catalog.name.empty()?"Make it your own":store_catalog.name,510,320,45,1250);
-            Label(r,std::to_string(store_visible.size())+" available items  /  Authorized catalog",510,390,31,1250);
+            Label(r,store_job&&store_job->IsUpdateScan()?"Checking "+std::to_string(store_job->received.load())+" / "+std::to_string(store_job->total.load())+" local versions":std::to_string(store_visible.size())+" available items  /  Authorized catalog",510,390,31,1250);
             const int start=(store_focus/4)*4;
             for(int i=0;i<4&&start+i<static_cast<int>(store_visible.size());++i){
                 const int n=start+i,x=470+(i%2)*685,y=500+(i/2)*205;
@@ -2753,9 +2777,15 @@ namespace ul::menu::ui {
                 Glyph(r,item.type=="homebrew"?"apps":item.type=="backup"?"games":"folder",x+30,y+45,75);
                 Label(r,item.name,x+135,y+36,36,500);
                 Label(r,item.version+"  /  "+std::to_string((item.bytes+1048575)/1048576)+" MiB",x+135,y+100,28,500);
+                const auto update=store_updates.find(item.id);
+                if(update!=store_updates.end()&&update->second==ul::glassnx::StoreUpdateState::Available)
+                    Label(r,"Update available",x+135,y+145,25,500);
                 hits.push_back({x,y,665,190,[this,n](){store_focus=n;OpenStoreProduct();}});
             }
-            if(store_visible.empty()){
+            if(store_visible.empty()&&store_tab==1&&store_updates_only){
+                Label(r,"No matching known updates",510,550,45,1250);
+                Button(r,510,650,650,84,"Show all homebrew",true,[this](){store_updates_only=false;FilterStore();});
+            }else if(store_visible.empty()){
                 Label(r,"Nothing to browse yet",510,550,45,1250);
                 Button(r,510,650,650,84,"Configure a source",true,[this](){SetStoreTab(3);});
             }else Button(r,470,915,700,78,"A  View details",false,[this](){OpenStoreProduct();});

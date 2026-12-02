@@ -1,4 +1,5 @@
 #include <ul/menu/ui/ui_StoreClient.hpp>
+#include <ul/menu/menu_Cache.hpp>
 #include <ul/menu/ui/ui_ArtworkClient.hpp>
 #include <ul/glassnx/StoreParts.hpp>
 #include <ul/glassnx/StoreResume.hpp>
@@ -308,6 +309,13 @@ namespace ul::menu::store {
         if(R_FAILED(threadStart(&thread))){threadClose(&thread);return false;}
         started=true;return true;
     }
+    bool Job::StartUpdateScan(const StoreCatalog &source){
+        if(started)return false;
+        for(const auto &entry:source.items)
+            if(entry.type=="homebrew"&&StoreSafeId(entry.id))scan_items.emplace_back(entry.id,entry.version);
+        if(scan_items.empty())return false;
+        update_scan=true;total=scan_items.size();return Start();
+    }
     bool Job::StartCatalog(const std::string &source,int slot){
         if(started||!StoreHttpsUrl(source)||!StoreValidSlot(slot))return false;
         catalog=true;artwork=false;url=source;source_slot=slot;total=0;return Start();
@@ -327,6 +335,19 @@ namespace ul::menu::store {
     void Job::Join(){if(started){threadWaitForExit(&thread);threadClose(&thread);started=false;}}
     void Job::Stop(){cancel=true;Join();}
     void Job::Execute(){
+        if(update_scan){
+            for(const auto &entry:scan_items){
+                if(cancel.load()){message="Update scan canceled";return;}
+                const auto base="sdmc:/switch/"+entry.first;
+                std::string a,b;
+                const bool flat=ul::menu::ReadHomebrewVersion(base+".nro",a);
+                const bool nested=ul::menu::ReadHomebrewVersion(base+"/"+entry.first+".nro",b);
+                updates.emplace(entry.first,StoreCompareInstalled(flat,a,nested,b,entry.second));
+                ++received;
+            }
+            if(cancel.load()){message="Update scan canceled";return;}
+            success=true;message="Local homebrew versions checked";return;
+        }
         if(!MakeRoot()){message="Cannot create Store folder";return;}
         if(queue_artwork){
             const auto file=StoreArtCacheFile(item.sha256);

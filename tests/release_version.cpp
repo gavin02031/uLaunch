@@ -1,3 +1,4 @@
+#include <ul/glassnx/StoreUpdates.hpp>
 #include <ul/glassnx/ReleaseVersion.hpp>
 #include <cassert>
 int main(){
@@ -11,4 +12,11 @@ int main(){
  assert(ParseReleaseChecksum(hash+"  "+file+"\n",file,out)&&out==hash);
  assert(!ParseReleaseChecksum(hash+"  other.zip\n",file,out));
  assert(!ParseReleaseChecksum(hash+"  "+file+"\nextra",file,out));
+    using State=ul::glassnx::StoreUpdateState;
+    assert(ul::glassnx::StoreCompareInstalled(false,"",false,"","1.2")==State::NotFound);
+    assert(ul::glassnx::StoreCompareInstalled(true,"1.0",false,"","1.2")==State::Available);
+    assert(ul::glassnx::StoreCompareInstalled(false,"",true,"1.2","1.2")==State::Current);
+    assert(ul::glassnx::StoreCompareInstalled(true,"2.0",true,"2.0","1.2")==State::Newer);
+    assert(ul::glassnx::StoreCompareInstalled(true,"1.0",true,"2.0","3.0")==State::Conflict);
+    assert(ul::glassnx::StoreCompareInstalled(true,"dev",false,"","1.2")==State::Unknown);
 }
