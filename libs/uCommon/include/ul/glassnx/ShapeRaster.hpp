@@ -6,6 +6,29 @@
 #include <vector>
 
 namespace ul::glassnx {
+    // Merge adjacent rows with the same pixel-center circle boundary.
+    template<typename Draw>
+    inline void RoundedBands(int height,int radius,Draw draw){
+        int start=0,previous=-1;
+        for(int y=0;y<radius;++y){
+            const float dy=radius-y-.5f;
+            const int inset=static_cast<int>(std::ceil(radius-.5f-
+                std::sqrt(static_cast<float>(radius)*radius-dy*dy)));
+            if(inset==previous)continue;
+            if(y>start){
+                draw(start,y,previous);
+                draw(height-y,height-start,previous);
+            }
+            start=y;previous=inset;
+        }
+        if(previous>0){
+            draw(start,radius,previous);
+            draw(height-radius,height-start,previous);
+            start=radius;
+        }
+        if(height-start>start)draw(start,height-start,0);
+    }
+
     // CPU rasterization performed only on cache misses. Straight-alpha RGBA.
     inline std::vector<std::uint8_t> RasterShape(int tw,int th,float w,float h,float radius,
         std::uint8_t r,std::uint8_t g,std::uint8_t b,std::uint8_t a,bool outline){

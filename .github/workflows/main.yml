@@ -14,6 +14,11 @@ on:
         default: false
 
 jobs:
+  independent-browser:
+    uses: ./.github/workflows/browser.yml
+    permissions:
+      contents: read
+
   uLaunch:
     runs-on: ubuntu-latest
     container: devkitpro/devkita64:latest
@@ -187,7 +192,7 @@ jobs:
     # Explicit release request: the existing manual input or the exact milestone commit.
     # Never publish an ordinary development push; all required jobs must pass.
     if: github.repository == 'gavin02031/uLaunch' && github.ref == 'refs/heads/glassnx' && github.event_name == 'workflow_dispatch' && inputs.publish == true
-    needs: [uLaunch, material-smoke]
+    needs: [uLaunch, material-smoke, independent-browser]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -204,6 +209,17 @@ jobs:
         pattern: GlassNX-v*
         path: release-package
         merge-multiple: true
+    - uses: actions/download-artifact@v4
+      with:
+        name: GlassNX-Browser-experimental
+        path: release-browser
+    - name: Check browser assets from this build
+      working-directory: release-browser
+      run: |
+        sha256sum -c SHA256SUMS
+        sha256sum -c GlassNX-Browser.nro.sha256
+        test -s COPYING
+        cmp UPSTREAM.txt ../browser/upstream.txt
     - name: Publish verified direct ZIP
       shell: bash
       env:
@@ -236,4 +252,4 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
         fi
         sha256sum "$package" | sed 's|release-package/||' > "$package.sha256"
-        gh release create "$tag" "$package" "$package.sha256" --verify-tag --title "$title" --notes-file release-notes.txt --prerelease
+        gh release create "$tag" "$package" "$package.sha256" release-browser/* --verify-tag --title "$title" --notes-file release-notes.txt --prerelease

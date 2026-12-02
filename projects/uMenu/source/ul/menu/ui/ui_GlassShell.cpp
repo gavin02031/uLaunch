@@ -12,6 +12,7 @@
 #include <ul/menu/ui/ui_MenuApplication.hpp>
 #include <ul/menu/ui/ui_Common.hpp>
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cmath>
 #include <cctype>
@@ -3247,10 +3248,16 @@ namespace ul::menu::ui {
             auto vertex=[&](float px,float py){return SDL_Vertex{{x+px,y+py},{255,255,255,255},{u0+uw*px/w,v0+vh*py/h}};};
             vertices[0]=vertex(w*.5f,h*.5f);
             const float cx[]={w-rad,w-rad,rad,rad},cy[]={rad,h-rad,h-rad,rad};
-            for(int c=0;c<4;c++)for(int i=0;i<8;i++) {
-                const float a=(-90.f+c*90.f+i*90.f/7.f)*3.1415926535f/180.f;
-                vertices[1+c*8+i]=vertex(cx[c]+rad*cosf(a),cy[c]+rad*sinf(a));
-            }
+            static const auto directions=[]{
+                std::array<SDL_FPoint,32> points{};
+                for(int c=0;c<4;++c)for(int i=0;i<8;++i){
+                    const float a=(-90.f+c*90.f+i*90.f/7.f)*3.1415926535f/180.f;
+                    points[c*8+i]={cosf(a),sinf(a)};
+                }
+                return points;
+            }();
+            for(int i=0;i<32;++i)
+                vertices[1+i]=vertex(cx[i/8]+rad*directions[i].x,cy[i/8]+rad*directions[i].y);
             for(int i=0;i<32;i++){inds[i*3]=0;inds[i*3+1]=1+i;inds[i*3+2]=1+(i+1)%32;}
             if(SDL_RenderGeometry(rr,t->Get(),vertices,33,inds,96)==0)return;
             geometry_supported=false;UL_LOG_WARN("GlassNX: rounded geometry unavailable; using compatibility path");
@@ -3268,15 +3275,7 @@ namespace ul::menu::ui {
             SDL_Rect dst{x+inset,y+y0,w-2*inset,y1-y0};
             SDL_RenderCopy(rr,t->Get(),&src,&dst);
         };
-        // Keep the corner silhouette smooth on the non-geometry backend as well.
-        const int step=std::max(1,(corner+15)/16);
-        for(int a=0;a<corner;a+=step) {
-            const int b=std::min(a+step,corner);
-            const float dy=corner-(a+b)*.5f;
-            const int inset=std::max(0,int(std::ceil(corner-std::sqrt(std::max(0.f,float(corner*corner)-dy*dy)))));
-            band(a,b,inset);band(h-b,h-a,inset);
-        }
-        band(corner,h-corner,0);
+        ul::glassnx::RoundedBands(h,corner,band);
         (void)r;
     }
     void GlassShell::Tile(Renderer &r,u32 index,int x,int y,int w,int h,bool selected) {

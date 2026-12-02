@@ -87,3 +87,23 @@ Start local audio then B out of Music; navigate HOME, Library, game page, Files,
 
 ## v0.43
 Back up save first. With SMO closed, open game page and check slot 1 save result. Compare distinct moon flags and kingdom unlocks against a trusted save inspector; do not equate distinct flags with total moons deposited. Test unsupported slot, invalid CRC, denied access, no account, suspended title, Safe Mode, two accounts and sys/emu separation. First import silent; gain new threshold, close title, reopen page or Y refresh, verify one notification and timestamp persists across restart. Verify no save writes; existing Activity milestones intact. Confirm OTA package and release notes.
+
+## v0.46 development acceptance
+
+- On Switch Lite record the exact firmware, Atmosphère version, commit, active
+  sysmodules, and boot phase for each cold boot. For 2128-0100 collect the
+  matching Atmosphère report and both GlassNX logs before the next reboot.
+  Keep credentials and private URLs out of shared reports.
+- Capture sleep entry and wake on video with the lock screen enabled. Check
+  the first displayed frame and held-button suppression. Open and return
+  from Album, profile, network settings and controller settings.
+- Open two distinct pages, scroll both, switch with touch and the right
+  stick, go back in each, reload, then quit to HOME. Repeat while one tab
+  loads media. Check strict and balanced redirects on two controlled hosts,
+  a subdomain, and an HTTPS downgrade.
+- On a test SD use a small authorized HTTPS fixture. Cancel URL review,
+  discard a pending link, reject a wrong size or SHA-256, interrupt and
+  resume a valid transfer, and verify the final bytes externally. Confirm
+  that an existing destination survives an attempted conflicting download.
+- Compare rounded cards and selection outlines in regular and conservative
+  rendering on the same screen. Record frame intervals for both.

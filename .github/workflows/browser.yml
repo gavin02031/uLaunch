@@ -1,11 +1,7 @@
 name: Build GlassNX Browser
 on:
   workflow_dispatch:
-  push:
-    branches: [glassnx]
-    paths:
-      - 'browser/**'
-      - '.github/workflows/browser.yml'
+  workflow_call:
 permissions:
   contents: read
 jobs:

@@ -24,7 +24,6 @@ namespace ul::system::app {
 
     void InitializeControlCache(const std::vector<NsExtApplicationRecord> &records);
 
-    bool IsQueryLocked();
     void RequestCacheApplication(const u64 app_id);
     void RequestRemoveApplicationCache(const u64 app_id);
 

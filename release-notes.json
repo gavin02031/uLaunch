@@ -203,8 +203,14 @@
     "changes": [
       "New milestone: Browser & Store 2.0, moved forward from v0.70.",
       "Configurable strict and balanced browser redirect protection, with persistent local settings and ad-domain and popup protections retained.",
-      "Browser launcher accepts bare website hostnames, retains eight recent sites with hostname-only privacy, supports clearing recents, and recovers interrupted bookmark writes."
+      "Browser launcher accepts bare website hostnames, retains eight recent sites with hostname-only privacy, supports clearing recents, and recovers interrupted bookmark writes.",
+      "Two resident NetSurf tabs retain separate documents and navigation history. Switch with the toolbar or right stick, open the address keyboard with X, and reload with Y.",
+      "Exact-host redirect preferences can override the default for each bookmark slot.",
+      "Review an HTTPS file link with Minus and send it to HOME Downloads. Supply the publisher’s byte count and SHA-256 before queueing. The existing transfer worker supports resume and FAT32 parts.",
+      "The browser SD installation ZIP ships with checksums, license, and corresponding patched source in the browser artifact.",
+      "Core logs optional system applet launch failures and returns to HOME. Title metadata reads validate the returned buffer length and release lookup locks during service calls and SD writes.",
+      "Rounded artwork now uses pixel-center clipping on the compatibility renderer. The geometry renderer reuses corner directions across tiles."
     ],
-    "limitations": "Development preview. Independent browser NRO and HOME must be updated together. General browser downloads, background transfers, tabbed browsing and homebrew update integration remain unfinished. Hardware validation required."
+    "limitations": "Development build. Device acceptance is pending, including startup error 2128-0100, tab memory pressure, wake, and applet return on Switch Lite. Downloads require a direct HTTPS link, independent size and digest, and an active HOME transfer session. Browser cookies stay in Browser. Store update discovery and a background transfer service remain open."
   }
 }

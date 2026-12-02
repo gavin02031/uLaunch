@@ -3,7 +3,8 @@
 #include <ul/util/util_Scope.hpp>
 #include <ul/util/util_Size.hpp>
 #include <queue>
-#include <algorithm>
+#include <memory>
+#include <new>
 #include <cstring>
 #include <unordered_map>
 #include <ul/fs/fs_Stdio.hpp>
@@ -47,9 +48,7 @@ namespace ul::system::app {
                 g_PendingApplicationRemovalCacheQueue->pop();
 
                 ScopedLock lock2(g_ApplicationCacheLock);
-                const auto app_it = std::find_if(g_ApplicationCache->begin(), g_ApplicationCache->end(), [app_id](const auto &entry) {
-                    return entry.first == app_id;
-                });
+                const auto app_it = g_ApplicationCache->find(app_id);
                 if(app_it != g_ApplicationCache->end()) {
                     g_ApplicationCache->erase(app_it);
                     UL_LOG_INFO("[ApplicationControlCache] Removed application cache for application ID 0x%016lX", app_id);
@@ -66,7 +65,10 @@ namespace ul::system::app {
             const auto rc = nsextGetApplicationControlData(NsApplicationControlSource_Storage, app_id, out_data, sizeof(*out_data), &got_size);
             if(R_SUCCEEDED(rc)) {
                 UL_LOG_INFO("[ApplicationControlCache] Got from legacy NS application control data for application ID 0x%016lX", app_id);
-                UL_ASSERT_TRUE(got_size <= sizeof(*out_data));
+                if(got_size < sizeof(NacpStruct) || got_size > sizeof(*out_data)) {
+                    UL_LOG_WARN("[ApplicationControlCache] Invalid control data length: %zu", got_size);
+                    return MAKERESULT(Module_Libnx, LibnxError_BadInput);
+                }
                 out_icon_size = got_size - sizeof(NacpStruct);
             }
             return rc;
@@ -83,84 +85,83 @@ namespace ul::system::app {
         }
 
         void AddNextApplicationCache() {
-            ScopedLock lock(g_PendingApplicationCacheQueueLock);
+            u64 app_id;
+            {
+                ScopedLock lock(g_PendingApplicationCacheQueueLock);
+                if(g_PendingApplicationCacheQueue->empty()) return;
+                app_id = g_PendingApplicationCacheQueue->front();
+                g_PendingApplicationCacheQueue->pop();
+            }
 
-            if(!g_PendingApplicationCacheQueue->empty()) {
-                UL_LOG_INFO("[ApplicationControlCache] Pending add applications: %zu", g_PendingApplicationCacheQueue->size());
-                const auto app_id = g_PendingApplicationCacheQueue->front();
-
-                {
-                    ScopedLock lock2(g_ApplicationCacheLock);
-                    auto &nacp_misc = g_ApplicationCache->operator[](app_id);
-
-                    u32 tries = 0;
-                    size_t icon_size;
-                    while(true) {
-                        const auto start_tick = armGetSystemTick();
-                        auto control_data = new NsApplicationControlData();
-                        UL_ON_SCOPE_EXIT({
-                            delete control_data;
-                        });
-
-                        const auto rc = GetApplicationControlData(app_id, control_data, icon_size);
-                        const auto end_tick = armGetSystemTick();
-                        const auto elapsed_time_ms = armTicksToNs(end_tick - start_tick) / 1'000'000;
-                        if(R_FAILED(rc)) {
-                            UL_LOG_WARN("[ApplicationControlCache] Failed to get control data for application ID 0x%016lX: %s (elapsed time: %ld ms)", app_id, util::FormatResultDisplay(rc).c_str(), elapsed_time_ms);
-                            if(tries >= 50) {
-                                UL_LOG_WARN("[ApplicationControlCache] Failed to get control data for application ID 0x%016lX after 50 tries, giving up", app_id);
-                                g_ApplicationCache->erase(app_id);
-                                break;
-                            }
-                        }
-                        else {
-                            UL_LOG_WARN("[ApplicationControlCache] Got control data for application ID 0x%016lX (elapsed time: %ld ms), icon size: %zu bytes", app_id, elapsed_time_ms, icon_size);
-
-                            smi::sf::NacpMetadata meta = {};
-                            NacpLanguageEntry *langentry;
-                            nacpGetLanguageEntry(&control_data->nacp, &langentry);
-                            if(langentry == nullptr) {
-                                UL_LOG_WARN("[ApplicationControlCache] Failed to get language entry for application ID 0x%016lX, cannot cache", app_id);
-                                g_ApplicationCache->erase(app_id);
-                                break;
-                            }
-                            memcpy(meta.name, langentry->name, sizeof(meta.name));
-                            memcpy(meta.author, langentry->author, sizeof(meta.author));
-                            memcpy(meta.display_version, control_data->nacp.display_version, sizeof(meta.display_version));
-
-                            // Cache icon + NACP
-                            if(!CacheApplicationNacpMetadata(app_id, meta)) {
-                                UL_LOG_WARN("[ApplicationControlCache] Failed to cache NACP for application ID 0x%016lX", app_id);
-                            }
-                            else if(!CacheApplicationIcon(app_id, control_data->icon, icon_size)) {
-                                UL_LOG_WARN("[ApplicationControlCache] Failed to cache icon for application ID 0x%016lX", app_id);
-                            }
-                            else {
-                                UL_LOG_INFO("[ApplicationControlCache] Made NACP + icon cache for application ID 0x%016lX (icon size: %zu bytes)", app_id, icon_size);
-                            }
-
-                            // Populate our misc cache
-                            memcpy(nacp_misc.display_version, control_data->nacp.display_version, sizeof(nacp_misc.display_version));
-                            nacp_misc.video_capture = control_data->nacp.video_capture;
-                            nacp_misc.save_data_owner_id = control_data->nacp.save_data_owner_id;
-                            nacp_misc.user_account_save_data_size = control_data->nacp.user_account_save_data_size;
-                            nacp_misc.user_account_save_data_journal_size = control_data->nacp.user_account_save_data_journal_size;
-                            nacp_misc.device_save_data_size = control_data->nacp.device_save_data_size;
-                            nacp_misc.device_save_data_journal_size = control_data->nacp.device_save_data_journal_size;
-                            nacp_misc.temporary_storage_size = control_data->nacp.temporary_storage_size;
-                            nacp_misc.cache_storage_size = control_data->nacp.cache_storage_size;
-                            nacp_misc.cache_storage_journal_size = control_data->nacp.cache_storage_journal_size;
-                            nacp_misc.bcat_delivery_cache_storage_size = control_data->nacp.bcat_delivery_cache_storage_size;
-                            UL_LOG_INFO("[ApplicationControlCache] Added application misc cache for application ID 0x%016lX (elapsed time: %ld ms)", app_id, elapsed_time_ms);
-                            LogCacheMemoryUsage();
-                            break;
-                        }
-
-                        tries++;
+            // Keep service calls and SD writes outside the shared lookup lock.
+            std::unique_ptr<NsApplicationControlData> control_data(new(std::nothrow) NsApplicationControlData{});
+            if(!control_data) {
+                UL_LOG_WARN("[ApplicationControlCache] Insufficient memory for title metadata");
+                return;
+            }
+            ApplicationNacpMisc nacp_misc{};
+            size_t icon_size = 0;
+            for(unsigned tries = 1; tries <= 50; ++tries) {
+                const auto start_tick = armGetSystemTick();
+                const auto rc = GetApplicationControlData(app_id, control_data.get(), icon_size);
+                const auto end_tick = armGetSystemTick();
+                const auto elapsed_time_ms = armTicksToNs(end_tick - start_tick) / 1'000'000;
+                if(R_FAILED(rc)) {
+                    UL_LOG_WARN("[ApplicationControlCache] Failed to get control data for application ID 0x%016lX: %s (elapsed time: %ld ms)", app_id, util::FormatResultDisplay(rc).c_str(), elapsed_time_ms);
+                    if(tries == 50 || rc == MAKERESULT(Module_Libnx, LibnxError_BadInput)) {
+                        UL_LOG_WARN("[ApplicationControlCache] Failed to get control data for application ID 0x%016lX after %u tries, giving up", app_id, tries);
+                        ScopedLock lock(g_ApplicationCacheLock);
+                        g_ApplicationCache->erase(app_id);
+                        break;
                     }
                 }
+                else {
+                    UL_LOG_WARN("[ApplicationControlCache] Got control data for application ID 0x%016lX (elapsed time: %ld ms), icon size: %zu bytes", app_id, elapsed_time_ms, icon_size);
 
-                g_PendingApplicationCacheQueue->pop();
+                    smi::sf::NacpMetadata meta = {};
+                    NacpLanguageEntry *langentry = nullptr;
+                    nacpGetLanguageEntry(&control_data->nacp, &langentry);
+                    if(langentry == nullptr) {
+                        UL_LOG_WARN("[ApplicationControlCache] Failed to get language entry for application ID 0x%016lX, cannot cache", app_id);
+                        ScopedLock lock(g_ApplicationCacheLock);
+                        g_ApplicationCache->erase(app_id);
+                        break;
+                    }
+                    memcpy(meta.name, langentry->name, sizeof(meta.name));
+                    memcpy(meta.author, langentry->author, sizeof(meta.author));
+                    memcpy(meta.display_version, control_data->nacp.display_version, sizeof(meta.display_version));
+
+                    // Cache icon + NACP
+                    if(!CacheApplicationNacpMetadata(app_id, meta)) {
+                        UL_LOG_WARN("[ApplicationControlCache] Failed to cache NACP for application ID 0x%016lX", app_id);
+                    }
+                    else if(!CacheApplicationIcon(app_id, control_data->icon, icon_size)) {
+                        UL_LOG_WARN("[ApplicationControlCache] Failed to cache icon for application ID 0x%016lX", app_id);
+                    }
+                    else {
+                        UL_LOG_INFO("[ApplicationControlCache] Made NACP + icon cache for application ID 0x%016lX (icon size: %zu bytes)", app_id, icon_size);
+                    }
+
+                    // Populate our misc cache
+                    memcpy(nacp_misc.display_version, control_data->nacp.display_version, sizeof(nacp_misc.display_version));
+                    nacp_misc.video_capture = control_data->nacp.video_capture;
+                    nacp_misc.save_data_owner_id = control_data->nacp.save_data_owner_id;
+                    nacp_misc.user_account_save_data_size = control_data->nacp.user_account_save_data_size;
+                    nacp_misc.user_account_save_data_journal_size = control_data->nacp.user_account_save_data_journal_size;
+                    nacp_misc.device_save_data_size = control_data->nacp.device_save_data_size;
+                    nacp_misc.device_save_data_journal_size = control_data->nacp.device_save_data_journal_size;
+                    nacp_misc.temporary_storage_size = control_data->nacp.temporary_storage_size;
+                    nacp_misc.cache_storage_size = control_data->nacp.cache_storage_size;
+                    nacp_misc.cache_storage_journal_size = control_data->nacp.cache_storage_journal_size;
+                    nacp_misc.bcat_delivery_cache_storage_size = control_data->nacp.bcat_delivery_cache_storage_size;
+                    UL_LOG_INFO("[ApplicationControlCache] Added application misc cache for application ID 0x%016lX (elapsed time: %ld ms)", app_id, elapsed_time_ms);
+                    ScopedLock lock(g_ApplicationCacheLock);
+                    (*g_ApplicationCache)[app_id] = nacp_misc;
+                    LogCacheMemoryUsage();
+                    break;
+                }
+
+                svcSleepThread(10'000'000);
             }
         }
 
@@ -200,10 +201,6 @@ namespace ul::system::app {
 
         UL_RC_ASSERT(threadCreate(&g_ApplicationControlCacheThread, ApplicationControlCacheMain, nullptr, nullptr, ApplicationControlCacheThreadStackSize, 0x1F, -2));
         UL_RC_ASSERT(threadStart(&g_ApplicationControlCacheThread));
-    }
-
-    bool IsQueryLocked() {
-        return g_ApplicationCacheLock.IsLocked();
     }
 
     void RequestCacheApplication(const u64 app_id) {
