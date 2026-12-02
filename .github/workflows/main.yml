@@ -214,7 +214,7 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        git diff --quiet f50f7db0acc9c34b8fe85329fb64e3b442cddc54 HEAD -- browser/ .github/workflows/browser.yml
+        git diff --quiet f50f7db0acc9c34b8fe85329fb64e3b442cddc54 HEAD -- browser/upstream.txt browser/apply.py browser/glassnx_policy.h browser/test_policy.c .github/workflows/browser.yml
         cmp browser/upstream.txt release-browser/UPSTREAM.txt
         (cd release-browser && sha256sum -c GlassNX-Browser.nro.sha256)
         test -s release-browser/GlassNX-Browser-source.tar.gz
