@@ -1084,7 +1084,13 @@ namespace {
                     }
     
                     // TODO (new): consider not asserting and sending the error result to uMenu instead? same for various other asserts in this code...
-                    UL_RC_ASSERT(ecs::RegisterLaunchAsApplet(hb_applet_takeover_program_id, 0, "/glassnx/bin/uLoader/applet", &action.launch_loader.target_input, sizeof(action.launch_loader.target_input)));
+                    const auto launch_rc=ecs::RegisterLaunchAsApplet(hb_applet_takeover_program_id, 0, "/glassnx/bin/uLoader/applet", &action.launch_loader.target_input, sizeof(action.launch_loader.target_input));
+                    if(R_FAILED(launch_rc)){
+                        UL_LOG_WARN("Homebrew applet start failed: 0x%x",launch_rc);
+                        g_ExpectsLoaderChooseOutput=false;
+                        g_LastLibraryAppletLaunchedNotMenu=true;
+                        return true;
+                    }
 
                     g_LastLibraryAppletLaunchedNotMenu = true;
                     
@@ -1119,7 +1125,11 @@ namespace {
             case ActionType::OpenWebPage: {
                 if(!la::IsActive()) {
                     UL_LOG_INFO("Launching Web...");
-                    UL_RC_ASSERT(la::OpenWeb(&action.open_web_page.cfg));
+                    const auto web_rc=la::OpenWeb(&action.open_web_page.cfg);
+                    if(R_FAILED(web_rc)){
+                        UL_LOG_WARN("Web applet start failed: 0x%x",web_rc);
+                        // Let the normal applet-return path restore HOME instead of fataling.
+                    }
 
                     g_LastLibraryAppletLaunchedNotMenu = true;
                     return true;
@@ -1256,8 +1266,12 @@ namespace {
                 UL_LOG_INFO("Getting loader chosen output...");
 
                 AppletStorage target_opt_st;
-                UL_RC_ASSERT(la::Pop(&target_opt_st));
-                UL_RC_ASSERT(appletStorageRead(&target_opt_st, 0, &target_opt, sizeof(target_opt)));
+                const auto pop_rc=la::Pop(&target_opt_st);
+                if(R_SUCCEEDED(pop_rc)){
+                    const auto read_rc=appletStorageRead(&target_opt_st, 0, &target_opt, sizeof(target_opt));
+                    appletStorageClose(&target_opt_st);
+                    if(R_FAILED(read_rc)||!target_opt.IsValid())g_ExpectsLoaderChooseOutput=false;
+                }else g_ExpectsLoaderChooseOutput=false;
             }
 
             // Pick correct uMenu state to launch to, and launch uMenu

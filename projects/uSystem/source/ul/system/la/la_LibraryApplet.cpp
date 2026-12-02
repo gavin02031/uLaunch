@@ -43,6 +43,9 @@ namespace ul::system::la {
                 UL_RC_TRY(Terminate());
             }
         
+            // Close finished holders before overwriting them with another applet.
+            if(serviceIsActive(&g_LibraryAppletHolder.s))appletHolderClose(&g_LibraryAppletHolder);
+            g_LibraryAppletHolder={};
             UL_RC_TRY(appletCreateLibraryApplet(&g_LibraryAppletHolder, id, LibAppletMode_AllForeground));
     
             // Treat -1/any negative pseudovalue as to not push these args
@@ -51,14 +54,16 @@ namespace ul::system::la {
                 libappletArgsCreate(&la_args, (u32)la_version);
                 // TODO (low priority): does this make any difference?
                 libappletArgsSetPlayStartupSound(&la_args, true);
-                UL_RC_TRY(libappletArgsPush(&la_args, &g_LibraryAppletHolder));
+                const auto rc=libappletArgsPush(&la_args, &g_LibraryAppletHolder);
+                if(R_FAILED(rc)){appletHolderClose(&g_LibraryAppletHolder);return rc;}
             }
     
             return ResultSuccess;
         }
 
         Result Launch(const AppletId created_id) {
-            UL_RC_TRY(appletHolderStart(&g_LibraryAppletHolder));
+            const auto rc=appletHolderStart(&g_LibraryAppletHolder);
+            if(R_FAILED(rc)){appletHolderClose(&g_LibraryAppletHolder);return rc;}
             g_LastAppletId = created_id;
             return ResultSuccess;
         }
@@ -93,7 +98,8 @@ namespace ul::system::la {
         UL_RC_TRY(Create(id, la_version));
 
         if((in_data != nullptr) && (in_size > 0)) {
-            UL_RC_TRY(Send(in_data, in_size));
+            const auto rc=Send(in_data, in_size);
+            if(R_FAILED(rc)){appletHolderClose(&g_LibraryAppletHolder);return rc;}
         }
 
         UL_RC_TRY(Launch(id));
@@ -104,10 +110,12 @@ namespace ul::system::la {
         UL_RC_TRY(Create(id, la_version));
 
         if((in_data != nullptr) && (in_size > 0)) {
-            UL_RC_TRY(Send(in_data, in_size));
+            const auto rc=Send(in_data, in_size);
+            if(R_FAILED(rc)){appletHolderClose(&g_LibraryAppletHolder);return rc;}
         }
         if((in_data_2 != nullptr) && (in_size_2 > 0)) {
-            UL_RC_TRY(Send(in_data_2, in_size_2));
+            const auto rc=Send(in_data_2, in_size_2);
+            if(R_FAILED(rc)){appletHolderClose(&g_LibraryAppletHolder);return rc;}
         }
 
         UL_RC_TRY(Launch(id));

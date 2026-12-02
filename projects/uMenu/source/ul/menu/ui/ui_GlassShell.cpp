@@ -717,6 +717,7 @@ namespace ul::menu::ui {
     }
     void GlassShell::OpenEntry(u32 index){
         if(index>=entries->GetEntries().size())return;
+        if(entries->GetEntries()[index].Is<EntryType::SpecialEntryWebBrowser>()&&!Conservative()){OpenStoreBrowser();return;}
         if(IsGameEntry(index)&&!safe_mode){
             if(LaunchFlags(entries->GetEntries()[index].app_info.app_id)&1)LaunchTitle(index);else OpenGamePage(index);
         }else launch(index);
@@ -2389,12 +2390,18 @@ namespace ul::menu::ui {
     }
     void GlassShell::BrowserLaunch(const std::string &url){
         if(store_job||Conservative()||!ul::glassnx::BrowserUrl(url)){store_status="Enter an HTTPS address (499 bytes max)";return;}
-        char address[500]{};
-        std::copy(url.begin(),url.end(),address);
+        constexpr const char *browser="sdmc:/switch/GlassNX-Browser/GlassNX-Browser.nro";
+        struct stat info{};
+        if(stat(browser,&info)!=0||!S_ISREG(info.st_mode)||info.st_size<=0){
+            g_MenuApplication->DisplayDialog("Independent browser not installed","Install GlassNX-Browser.nro in /switch/GlassNX-Browser/. Nintendo's web applet is not used here.",{"OK"},true);
+            return;
+        }
+        if(url.find_first_of("\\\"'")!=std::string::npos){store_status="Unsupported address characters";return;}
+        const auto args=std::string(browser)+" "+url;
         StopAudioForTransition();
-        g_MenuApplication->FadeOutToLibraryApplet(AppletId_LibraryAppletWeb);
-        const auto rc=ul::menu::smi::OpenWebPage(address);
-        if(R_FAILED(rc)){g_MenuApplication->FadeIn();store_status="Browser could not open";return;}
+        g_MenuApplication->FadeOutToNonLibraryApplet();
+        const auto rc=ul::menu::smi::LaunchHomebrewLibraryApplet(browser,args);
+        if(R_FAILED(rc)){g_MenuApplication->FadeIn();store_status="Independent browser could not open";return;}
         g_MenuApplication->Finalize();
     }
     void GlassShell::BrowserEdit(bool open){
@@ -2414,7 +2421,7 @@ namespace ul::menu::ui {
     }
     void GlassShell::RenderStoreBrowser(Renderer &r){
         Label(r,"Web Browser",470,195,55,1300);
-        Label(r,"Browse HTTPS sites using the system web applet",470,263,32,1300);
+        Label(r,"Independent HTTPS browser / separate homebrew app",470,263,32,1300);
         for(int i=0;i<ul::glassnx::BrowserSlots;i++){
             const int y=325+i*117;
             const auto host=ul::glassnx::BrowserHost(browser_bookmarks[i]);
@@ -2427,7 +2434,7 @@ namespace ul::menu::ui {
         Button(r,470,810,425,82,"A  Open bookmark",false,[this](){if(browser_bookmarks[browser_focus].empty())BrowserEdit(true);else BrowserLaunch(browser_bookmarks[browser_focus]);});
         Button(r,915,810,430,82,"Y  Edit bookmark",false,[this](){BrowserEdit(false);});
         Button(r,1365,810,455,82,"X  Enter address",false,[this](){BrowserEdit(true);});
-        Label(r,"Web downloads are not intercepted. Verified catalogs use Downloads.",470,931,30,1350);
+        Label(r,"Browser requires separate NRO. Verified catalogs use Downloads.",470,931,30,1350);
     }
     void GlassShell::YieldStoreCache(){
         if(store_job&&store_job->IsCacheOnly()){store_job->Stop();PollStore();}
@@ -3136,14 +3143,14 @@ namespace ul::menu::ui {
         hits.push_back({x,y,w,h,cb});
     }
     void GlassShell::RoundedArt(Renderer &r,const pu::sdl2::TextureHandle::Ref &t,int x,int y,int w,int h,int radius) {
-        if(!t || !t->Get())return;
+        if(!t || !t->Get()||w<=0||h<=0)return;
         int tw=0,th=0;
         if(SDL_QueryTexture(t->Get(),nullptr,nullptr,&tw,&th)!=0 || tw<=0 || th<=0)return;
         float uw=1.f,vh=1.f;
         if(float(tw)/th>float(w)/h)uw=float(w)*th/(float(h)*tw);
         else vh=float(h)*tw/(float(w)*th);
         const float u0=(1-uw)*.5f,v0=(1-vh)*.5f;
-        const float rad=float(std::min(radius,std::min(w,h)/2));
+        const float rad=float(std::clamp(radius,0,std::min(w,h)/2));
         auto rr=pu::ui::render::GetMainRenderer();
         if(quality_render&&!Conservative()&&geometry_supported){
             SDL_Vertex vertices[33]={};
@@ -3161,7 +3168,7 @@ namespace ul::menu::ui {
         }
         // Some Switch SDL backends do not implement textured geometry.
         // Clip using horizontal texture bands instead of falling back to square art.
-        const int corner=std::max(1,int(rad));
+        const int corner=int(rad);
         auto band=[&](int y0,int y1,int inset) {
             if(y1<=y0||w<=2*inset)return;
             const int sx0=std::clamp(int((u0+uw*float(inset)/w)*tw),0,tw-1);
@@ -3172,7 +3179,8 @@ namespace ul::menu::ui {
             SDL_Rect dst{x+inset,y+y0,w-2*inset,y1-y0};
             SDL_RenderCopy(rr,t->Get(),&src,&dst);
         };
-        const int step=quality_render&&!Conservative()?std::max(1,corner/10):std::max(1,(corner+1)/2);
+        // Keep the corner silhouette smooth on the non-geometry backend as well.
+        const int step=std::max(1,(corner+15)/16);
         for(int a=0;a<corner;a+=step) {
             const int b=std::min(a+step,corner);
             const float dy=corner-(a+b)*.5f;
@@ -3206,7 +3214,7 @@ namespace ul::menu::ui {
         const int rounding=std::max(20,side/6);
         if(quality_render&&!Conservative())FillShape(r,{15,20,45,65},ix,iy+5,side,side,rounding);
         if(system_glyph){
-            if(auto t=SystemSymbol(system_glyph,true))Picture(r,t,ix,iy,side,side);
+            if(auto t=SystemSymbol(system_glyph,true))RoundedArt(r,t,ix,iy,side,side,rounding);
             else {
             Surface(r,ix,iy,side,side,rounding,{accent.r,accent.g,accent.b,180},selected);
             FillShape(r,{229,239,255,32},ix+9,iy+9,side-18,side-18,rounding-4);
@@ -3769,7 +3777,7 @@ namespace ul::menu::ui {
                         Uint8 rr=255,gg=255,bb=255;
                         SDL_GetTextureColorMod(tex,&rr,&gg,&bb);
                         SDL_SetTextureColorMod(tex,102,108,146);
-                        Cover(r,icon,105,175,1090,365);
+                        RoundedArt(r,icon,105,175,1090,365,32);
                         SDL_SetTextureColorMod(tex,rr,gg,bb);
 
                     }
