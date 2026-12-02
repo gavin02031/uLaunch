@@ -281,7 +281,8 @@ namespace ul::menu::ui {
         const auto elapsed_time_ms = armTicksToNs(end_tick - start_tick) / 1'000'000;
         UL_LOG_INFO("Query application ID %016lX icon (elapsed time: %ld ms)", app_id, elapsed_time_ms);
 
-        return pu::sdl2::TextureHandle::New(pu::ui::render::LoadImageFromBuffer(g_TemporaryControlData.icon, icon_size));
+        if(icon_size<=sizeof(NacpStruct)||icon_size>sizeof(g_TemporaryControlData))return nullptr;
+        return pu::sdl2::TextureHandle::New(pu::ui::render::LoadImageFromBuffer(g_TemporaryControlData.icon, icon_size-sizeof(NacpStruct)));
     }
 
     void RebootSystem() {

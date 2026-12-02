@@ -93,7 +93,7 @@ namespace ul::menu::ui {
         bool store_detail=false;
         ul::glassnx::StoreItem store_product;
         pu::sdl2::TextureHandle::Ref store_cover;
-        std::string store_cover_error;
+        std::string store_cover_error,store_local_version;
         void OpenStoreProduct();
         void CloseStoreProduct();
         void LoadStoreCover();

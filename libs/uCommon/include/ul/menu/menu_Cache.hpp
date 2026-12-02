@@ -9,6 +9,7 @@ namespace ul::menu {
     void CacheHomebrew(const std::string &hb_base_path = RootHomebrewPath);
     void CacheHomebrewEntry(const std::string &nro_path);
 
+    bool ReadHomebrewVersion(const std::string &path,std::string &version);
     void CacheApplications(const std::vector<NsExtApplicationRecord> &records);
     bool CacheSingleApplication(const u64 app_id);
 

@@ -26,3 +26,8 @@ Reviewed HTTPS file handoff to the verified queue is implemented. Two resident t
 discovery remain open. Core now returns through the existing HOME lifecycle
 when optional system applets reject launch. Startup error 2128-0100 still
 requires matched Core logs and an Atmosphère report from an affected console.
+
+Store product pages now inspect local NRO metadata in the two conventional
+paths derived from the catalog ID, /switch/id.nro and /switch/id/id.nro.
+Comparable numeric versions show update availability. Other layouts and
+automatic update discovery remain open. Downloads require confirmation.

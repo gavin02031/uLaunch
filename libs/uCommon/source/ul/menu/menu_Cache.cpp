@@ -1,9 +1,19 @@
 #include <ul/menu/menu_Cache.hpp>
 #include <ul/ul_Result.hpp>
+#include <ul/glassnx/NroAssets.hpp>
+#include <sys/stat.h>
 
 namespace ul::menu {
 
     namespace {
+
+        bool ReadAssetHeader(FILE *file,struct stat &info,NroHeader &header,NroAssetHeader &assets){
+            return fstat(fileno(file),&info)==0 && S_ISREG(info.st_mode) && info.st_size>0 &&
+           fseek(file,sizeof(NroStart),SEEK_SET)==0 && fread(&header,sizeof(header),1,file)==1 &&
+           header.magic==NROHEADER_MAGIC && header.size>=sizeof(NroStart)+sizeof(header) &&
+           fseeko(file,header.size,SEEK_SET)==0 && fread(&assets,sizeof(assets),1,file)==1 &&
+           assets.magic==NROASSETHEADER_MAGIC && assets.version==NROASSETHEADER_VERSION;
+        }
 
         // Identify homebrews by hashing their path and file size (the latter to re-cache basically any NROs that get modified)
 
@@ -66,40 +76,50 @@ namespace ul::menu {
             return;
         }
 
-        auto f = fopen(nro_path.c_str(), "rb");
-        if(f != nullptr) {
-            if(fseek(f, sizeof(NroStart), SEEK_SET) == 0) {
-                NroHeader header = {};
-                if(fread(&header, sizeof(header), 1, f) == 1) {
-                    if(fseek(f, header.size, SEEK_SET) == 0) {
-                        NroAssetHeader asset_header = {};
-                        if(fread(&asset_header, sizeof(asset_header), 1, f) == 1) {
-                            if(asset_header.magic == NROASSETHEADER_MAGIC) {
-                                if(!fs::ExistsFile(cache_nro_icon_path) && (asset_header.icon.offset > 0) && (asset_header.icon.size > 0)) {
-                                    auto icon_buf = new u8[asset_header.icon.size]();
-                                    if(fseek(f, header.size + asset_header.icon.offset, SEEK_SET) == 0) {
-                                        if(fread(icon_buf, asset_header.icon.size, 1, f) == 1) {
-                                            fs::WriteFile(cache_nro_icon_path, icon_buf, asset_header.icon.size, true);
-                                        }
-                                    }
-                                    delete[] icon_buf;
-                                }
-                                if(!fs::ExistsFile(cache_nro_nacp_path) && (asset_header.nacp.offset > 0) && (asset_header.nacp.size > 0)) {
-                                    auto nacp_buf = new u8[asset_header.nacp.size]();
-                                    if(fseek(f, header.size + asset_header.nacp.offset, SEEK_SET) == 0) {
-                                        if(fread(nacp_buf, asset_header.nacp.size, 1, f) == 1) {
-                                            fs::WriteFile(cache_nro_nacp_path, nacp_buf, asset_header.nacp.size, true);
-                                        }
-                                    }
-                                    delete[] nacp_buf;
-                                }
-                            }
-                        }
-                    }
+        FILE *file=fopen(nro_path.c_str(),"rb");
+        if(!file)return;
+        struct stat info{};
+        NroHeader header{};
+        NroAssetHeader assets{};
+        if(ReadAssetHeader(file,info,header,assets)){
+            auto cache=[&](const NroAssetSection &section,const std::string &path,u64 limit){
+                if(fs::ExistsFile(path) || !glassnx::NroAssetFits(info.st_size,header.size,
+                    sizeof(assets),section.offset,section.size,limit))return;
+                if(fseeko(file,header.size+section.offset,SEEK_SET)!=0)return;
+                const auto temp=path+".tmp";
+                auto output=fopen(temp.c_str(),"wb");
+                if(!output)return;
+                u8 buffer[4096];
+                u64 left=section.size;
+                while(left){
+                    const size_t chunk=left<sizeof(buffer)?static_cast<size_t>(left):sizeof(buffer);
+                    if(fread(buffer,1,chunk,file)!=chunk || fwrite(buffer,1,chunk,output)!=chunk)break;
+                    left-=chunk;
                 }
-            }
-            fclose(f);
+                const bool closed=fclose(output)==0;
+                if(left || !closed || rename(temp.c_str(),path.c_str())!=0)remove(temp.c_str());
+            };
+            cache(assets.icon,cache_nro_icon_path,4*1024*1024);
+            if(assets.nacp.size==sizeof(NacpStruct))cache(assets.nacp,cache_nro_nacp_path,sizeof(NacpStruct));
         }
+        fclose(file);
+    }
+
+    bool ReadHomebrewVersion(const std::string &path,std::string &version){
+        FILE *file=fopen(path.c_str(),"rb");
+        if(!file)return false;
+        struct stat info{};
+        NroHeader header{};
+        NroAssetHeader assets{};
+        char value[sizeof(NacpStruct::display_version)]{};
+        const bool found=ReadAssetHeader(file,info,header,assets) &&
+            assets.nacp.size==sizeof(NacpStruct) &&
+            glassnx::NroAssetFits(info.st_size,header.size,sizeof(assets),assets.nacp.offset,assets.nacp.size,sizeof(NacpStruct)) &&
+            fseeko(file,header.size+assets.nacp.offset+offsetof(NacpStruct,display_version),SEEK_SET)==0 &&
+            fread(value,1,sizeof(value),file)==sizeof(value);
+        fclose(file);
+        if(found)version.assign(value,strnlen(value,sizeof(value)));
+        return found;
     }
 
     void CacheApplications(const std::vector<NsExtApplicationRecord> &records) {

@@ -1,6 +1,8 @@
 #include <ul/menu/ui/ui_GlassShell.hpp>
 #include <ul/menu/ui/ui_ArtworkClient.hpp>
 #include <ul/glassnx/Artwork.hpp>
+#include <ul/glassnx/ReleaseVersion.hpp>
+#include <ul/menu/menu_Cache.hpp>
 #include <ul/glassnx/Brand.hpp>
 #include <ul/menu/smi/smi_Commands.hpp>
 #include <sys/stat.h>
@@ -2318,6 +2320,23 @@ namespace ul::menu::ui {
     void GlassShell::OpenStoreProduct(){
         if(Conservative()||store_focus<0||store_focus>=static_cast<int>(store_visible.size()))return;
         store_product=store_catalog.items[store_visible[store_focus]];
+        store_local_version.clear();
+        if(store_product.type=="homebrew" && ul::glassnx::StoreSafeId(store_product.id)){
+            const auto base="sdmc:/switch/"+store_product.id;
+            std::string local;
+            const bool flat=ul::menu::ReadHomebrewVersion(base+".nro",local);
+            std::string nested;
+            const bool folder=ul::menu::ReadHomebrewVersion(base+"/"+store_product.id+".nro",nested);
+            if(flat && folder && local!=nested)store_local_version="Two local versions found";
+            else if(flat || folder){
+                if(!flat)local=nested;
+                store_local_version=local.empty()?"Local NRO found":"Local version "+local;
+                ul::glassnx::ReleaseVersion installed{},catalog{};
+                if(ul::glassnx::ParseReleaseVersion(local,installed) &&
+                   ul::glassnx::ParseReleaseVersion(store_product.version,catalog))
+                    store_local_version+=catalog>installed?"  /  Update available":catalog==installed?"  /  Up to date":"  /  Local version is newer";
+            }
+        }
         store_detail=true;store_cover.reset();store_cover_error.clear();hits.clear();touched=true;
     }
     void GlassShell::CloseStoreProduct(){
@@ -2351,7 +2370,7 @@ namespace ul::menu::ui {
         Label(r,item.name,930,215,62,900);
         Label(r,item.type=="homebrew"?"Homebrew":item.type=="backup"?"Personal collection":"Media",935,305,35,900);
         Label(r,"Version "+item.version+"  /  "+std::to_string((item.bytes+1048575)/1048576)+" MiB",935,365,32,900);
-        Label(r,ul::glassnx::StoreSplit(item.bytes)?"FAT32-safe multipart download":"Single-file download",935,420,30,900);
+        Label(r,!store_local_version.empty()?store_local_version:ul::glassnx::StoreSplit(item.bytes)?"FAT32-safe multipart download":"Single-file download",935,420,30,900);
         Label(r,"About",935,490,40,900);
         const auto lines=ul::glassnx::StoreDescriptionLines(item.description.empty()?"No description supplied.":item.description,47,5);
         for(size_t i=0;i<lines.size();++i)Label(r,lines[i],935,550+static_cast<int>(i)*45,30,900);

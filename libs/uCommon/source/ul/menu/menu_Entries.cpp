@@ -37,23 +37,22 @@ namespace ul::menu {
                     lang_entry = nullptr;
                 }
             }
-            UL_ASSERT_TRUE(lang_entry != nullptr);
 
-            if(!out_control.custom_name) {
-                out_control.name = lang_entry->name;
+
+            if(lang_entry && !out_control.custom_name) {
+                out_control.name.assign(lang_entry->name,strnlen(lang_entry->name,sizeof(lang_entry->name)));
             }
-            if(!out_control.custom_author) {
-                out_control.author = lang_entry->author;
+            if(lang_entry && !out_control.custom_author) {
+                out_control.author.assign(lang_entry->author,strnlen(lang_entry->author,sizeof(lang_entry->author)));
             }
             if(!out_control.custom_version) {
-                out_control.version = g_TempNacp.display_version;
+                out_control.version.assign(g_TempNacp.display_version,strnlen(g_TempNacp.display_version,sizeof(g_TempNacp.display_version)));
             }
         }
 
         void LoadHomebrewControlData(const std::string &nro_path, EntryControlData &out_control, loader::TargetInput &target_input) {
             const auto cache_nacp_path = GetHomebrewCacheNacpPath(nro_path);
-            if(fs::ExistsFile(cache_nacp_path)) {
-                UL_ASSERT_TRUE(fs::ReadFile(cache_nacp_path, &g_TempNacp, sizeof(NacpStruct)));
+            if(fs::ReadFile(cache_nacp_path, &g_TempNacp, sizeof(NacpStruct))) {
                 ParseNacpFields(out_control);
             }
         }

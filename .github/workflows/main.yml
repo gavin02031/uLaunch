@@ -93,6 +93,11 @@ jobs:
           $(sdl2-config --cflags --libs) -o /tmp/liquid-glass-smoke
         SDL_VIDEODRIVER=offscreen /tmp/liquid-glass-smoke
 
+    - name: Validate NRO asset boundaries
+      run: |
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/nro_assets.cpp -o /tmp/nro-assets
+        /tmp/nro-assets
+
     - name: Validate cached UI shape raster
       run: |
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/shape_raster.cpp -o /tmp/glassnx-shape-test
