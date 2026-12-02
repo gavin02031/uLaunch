@@ -22,6 +22,13 @@ static Bytes Fixture(){
     Seal(b);return b;
 }
 int main(){
+    SmoJournal cabinet;
+    assert(cabinet.EarnedByObservation().empty());
+    cabinet.unlocked[0]=100;
+    cabinet.unlocked[3]=200;
+    cabinet.unlocked[6]=200;
+    assert((cabinet.EarnedByObservation()==std::vector<size_t>{3,6,0}));
+
     auto b=Fixture();SmoProgress p{};assert(SmoReader(b).Read(p));assert(p.moons==1&&p.worlds==(1u<<7));
     auto bad=b;bad[300]^=1;assert(!SmoReader(bad).Read(p));assert(p.moons==1);
     bad=b;Put(bad,184,0xfffffff0);Seal(bad);assert(!SmoReader(bad).Read(p));

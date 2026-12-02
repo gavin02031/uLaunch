@@ -31,3 +31,25 @@ Store product pages now inspect local NRO metadata in the two conventional
 paths derived from the catalog ID, /switch/id.nro and /switch/id/id.nro.
 Comparable numeric versions show update availability. Other layouts and
 automatic update discovery remain open. Downloads require confirmation.
+
+## Game Center, rendering and reliability
+Gaming profile > Gaming activity > Trophies reads the selected profile's
+existing Odyssey goal journal. It shows the most recently observed goals,
+completion, best distinct-moon count, and one level per three verified
+goals. Odyssey slot 1 is the supported save integration. Activity milestones
+remain separate. Other games and console-wide session tracking remain open.
+
+Pixel-center artwork clipping and cached geometry directions advance v0.48.
+Bounded boot-time NRO metadata reads and shorter Core cache lock holds
+advance v0.49. Switch Lite frame times, memory peaks, and repeated suspend
+and resume still need measurement. v0.50 and later milestones remain open.
+
+## Background transfer feasibility
+The Store worker lives in the HOME applet process. When HOME finalizes to
+start Browser or a game, its worker and network handles go away. Moving
+the worker into Core would add HTTP, TLS, buffers and SD writes to the
+critical boot process, which has a 20 MiB allocator. A separate optional
+process needs single-owner queue arbitration with HOME, sleep and SD
+lifecycle handling, and measured network and memory budgets alongside a
+running game. The foreground queue and verified resume markers remain the
+shipped transfer model until those requirements are tested on hardware.

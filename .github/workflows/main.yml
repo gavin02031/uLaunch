@@ -243,8 +243,8 @@ jobs:
         unzip -p "$package" glassnx/BUILD.txt | grep -Fx "Commit: $GITHUB_SHA"
         python3 tools/glassnx_release_notes.py render "$tag" "$GITHUB_SHA" > release-notes.txt
         title="$(python3 tools/glassnx_release_notes.py title "$tag")"
-        # Backfill our own old boilerplate, never replace assets or move tags.
-        python3 tools/glassnx_release_notes.py sync "$GH_REPO"
+        current=$(gh api "repos/$GH_REPO/git/ref/heads/glassnx" --jq '.object.sha')
+        [[ "$current" == "$GITHUB_SHA" ]] || { echo "Branch advanced during validation"; exit 1; }
         # Never silently replace an existing version or move its tag.
         if gh release view "$tag" --json tagName,assets > existing-release.json 2>/dev/null; then
           echo "Release $tag already exists; leaving it unchanged."

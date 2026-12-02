@@ -1211,12 +1211,50 @@ namespace ul::menu::ui {
         Hint(r,155,930,240,"B","Back");Hint(r,420,930,310,"Y","Refresh stats");
     }
     void GlassShell::OpenGamingActivity(){
-        EnsureAchievementJournal();activity_page=0;hub_mode=10;hits.clear();touched=true;
+        EnsureAchievementJournal();trophy_view=false;activity_page=0;hub_mode=10;hits.clear();touched=true;
+    }
+    void GlassShell::ToggleTrophies(){
+        trophy_view=!trophy_view;
+        activity_page=0;
+        hits.clear();
+        if(!trophy_view)return;
+        trophy_goals.clear();
+        smo_ready=EnsureAchievementJournal()&&smo_journal.Load(achievement_path+".smo");
+        if(smo_ready)trophy_goals=smo_journal.EarnedByObservation();
+    }
+    void GlassShell::RenderTrophies(Renderer &r){
+        r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
+        Label(r,"Trophy cabinet",100,85,64,925);
+        Button(r,1090,90,380,80,"Y  Activity",false,[this](){ToggleTrophies();});
+        Button(r,1500,90,300,80,"B  Profile",false,[this](){OpenProfileOverview();});
+        if(!smo_ready||!smo_journal.observed){
+            Label(r,smo_ready?"Close Super Mario Odyssey and open its game page to import slot 1.":"The selected profile’s goal journal is unavailable.",100,300,36,1660);
+            return;
+        }
+        const auto earned=trophy_goals.size();
+        const auto available=ul::glassnx::SmoGoals.size();
+        Label(r,"Super Mario Odyssey  /  "+std::to_string(earned)+" of "+std::to_string(available)+" goals  /  "+std::to_string(100*earned/available)+"%",100,191,36,1700);
+        Label(r,"Player level "+std::to_string(1+earned/3)+"  ·  One level per three goals  ·  Best observed: "+std::to_string(smo_journal.best.moons)+" distinct moons",100,263,31,1710);
+        if(!earned)Label(r,"Newly observed goals will appear here.",100,432,38,1550);
+        for(size_t row=0;row<4&&activity_page*4+row<earned;++row){
+            const auto index=trophy_goals[activity_page*4+row];
+            const auto &goal=ul::glassnx::SmoGoals[index];
+            const int y=350+static_cast<int>(row)*138;
+            FillShape(r,{31,48,67,255},100,y,1720,118,22);
+            Glyph(r,"star",132,y+30,55);
+            Label(r,goal.name,220,y+10,38,1100);
+            Label(r,goal.description,220,y+65,28,1100);
+            Label(r,HubDate(smo_journal.unlocked[index]),1430,y+36,30,360);
+        }
+        if(activity_page)Button(r,750,945,300,74,"L  Previous",false,[this](){--activity_page;});
+        if((activity_page+1)*4<earned)Button(r,1070,945,300,74,"R  Next",false,[this](){++activity_page;});
     }
     void GlassShell::RenderGamingActivity(Renderer &r){
+        if(trophy_view){RenderTrophies(r);return;}
         r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
         Label(r,"Gaming activity",100,85,64,1200);
-        Label(r,"Recorded launches and newly observed achievements",100,177,30,1550);
+        Label(r,"Recorded launches and activity milestones",100,177,30,1250);
+        Button(r,1090,90,380,80,"Y  Trophies",false,[this](){ToggleTrophies();});
         Button(r,1500,90,300,80,"B  Profile",false,[this](){OpenProfileOverview();});
         const auto &events=achievement_journal.events;
         const size_t total=achievement_ready?events.size():0;
@@ -1519,8 +1557,11 @@ namespace ul::menu::ui {
             return;
         }
         if(hub_mode==10){
+            const size_t rows=trophy_view?4:6;
+            const size_t total=trophy_view?trophy_goals.size():achievement_journal.events.size();
+            if(down&HidNpadButton_Y){ToggleTrophies();return;}
             if(down&HidNpadButton_L&&activity_page)--activity_page;
-            else if(down&HidNpadButton_R&&(activity_page+1)*6<achievement_journal.events.size())++activity_page;
+            else if(down&HidNpadButton_R&&(activity_page+1)*rows<total)++activity_page;
             return;
         }
         if(hub_mode==8){

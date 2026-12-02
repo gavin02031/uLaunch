@@ -133,6 +133,14 @@ struct SmoJournal {
         return mask;
     }
     unsigned Count() const{unsigned n=0;for(auto t:unlocked)if(t)++n;return n;}
+    std::vector<size_t> EarnedByObservation() const{
+        std::vector<size_t> goals;
+        for(size_t i=0;i<unlocked.size();++i)if(unlocked[i])goals.push_back(i);
+        std::stable_sort(goals.begin(),goals.end(),[&](size_t a,size_t b){
+            return unlocked[a]>unlocked[b];
+        });
+        return goals;
+    }
     bool Load(const std::string &path){
         *this={};auto fp=fopen(path.c_str(),"rb");if(!fp)return errno==ENOENT;
         SmoJournal next;unsigned m=0,w=0,o=0;
