@@ -202,7 +202,8 @@
     "title": "Browser & Store 2.0",
     "changes": [
       "New milestone: Browser & Store 2.0, moved forward from v0.70.",
-      "Configurable strict and balanced browser redirect protection, with persistent local settings and ad-domain and popup protections retained."
+      "Configurable strict and balanced browser redirect protection, with persistent local settings and ad-domain and popup protections retained.",
+      "Browser launcher accepts bare website hostnames, retains eight recent sites with hostname-only privacy, supports clearing recents, and recovers interrupted bookmark writes."
     ],
     "limitations": "Development preview. Independent browser NRO and HOME must be updated together. General browser downloads, background transfers, tabbed browsing and homebrew update integration remain unfinished. Hardware validation required."
   }

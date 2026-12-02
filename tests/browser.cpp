@@ -7,6 +7,20 @@ int main(){
     assert(!BrowserUrl("http://example.org"));
     assert(!BrowserUrl("https://user@example.org"));
     assert(!BrowserUrl("https://example.org/"+std::string(500,'a')));
+    assert(BrowserNormalize("  example.org/docs  ")=="https://example.org/docs");
+    assert(BrowserNormalize("http://example.org").empty());
+    assert(BrowserNormalize("https://example.org/'x").empty());
+    assert(BrowserNormalize("   ").empty());
+    std::vector<std::string> h;
+    BrowserRemember(h,"https://Example.org/path?token=secret");
+    BrowserRemember(h,"https://another.org/");
+    BrowserRemember(h,"https://EXAMPLE.ORG/new");
+    assert(h.size()==2&&h[0]=="example.org"&&h[1]=="another.org");
+    assert(BrowserHistoryEncode(h)=="example.org\nanother.org\n");
+    assert(BrowserHistoryDecode(BrowserHistoryEncode(h))==h);
+    assert(BrowserHistoryDecode("example.org/path\nuser@example.org\nexample.org\n").size()==1);
+    for(int i=0;i<12;++i)BrowserRemember(h,"https://site"+std::to_string(i)+".org");
+    assert(h.size()==BrowserHistoryLimit);
     assert(BrowserBookmarkFile(0)=="browser-0.txt");
     assert(BrowserBookmarkFile(-1).empty()&&BrowserBookmarkFile(4).empty());
 }

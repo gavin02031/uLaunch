@@ -2386,7 +2386,7 @@ namespace ul::menu::ui {
         if(hub_mode!=16)OpenStore();
         if(hub_mode!=16)return;
         for(int i=0;i<ul::glassnx::BrowserSlots;++i)browser_bookmarks[i]=store::BrowserBookmark(i);
-        browser_strict=store::BrowserStrict();browser_focus=0;SetStoreTab(5);
+        browser_strict=store::BrowserStrict();browser_history=store::BrowserHistory();browser_focus=0;SetStoreTab(5);
     }
     void GlassShell::BrowserLaunch(const std::string &url){
         if(store_job||Conservative()||!ul::glassnx::BrowserUrl(url)){store_status="Enter an HTTPS address (499 bytes max)";return;}
@@ -2402,6 +2402,8 @@ namespace ul::menu::ui {
         g_MenuApplication->FadeOutToNonLibraryApplet();
         const auto rc=ul::menu::smi::LaunchHomebrewLibraryApplet(browser,args);
         if(R_FAILED(rc)){g_MenuApplication->FadeIn();store_status="Independent browser could not open";return;}
+        ul::glassnx::BrowserRemember(browser_history,url);
+        if(!store::SaveBrowserHistory(browser_history))UL_LOG_WARN("Browser recent sites could not be saved");
         g_MenuApplication->Finalize();
     }
     void GlassShell::BrowserEdit(bool open){
@@ -2414,7 +2416,8 @@ namespace ul::menu::ui {
         char result[500]{};
         const auto rc=ShowSwkbd(&cfg,result,sizeof(result));swkbdClose(&cfg);
         if(R_FAILED(rc))return;
-        const std::string url=result;
+        const auto url=ul::glassnx::BrowserNormalize(result);
+        if(result[0]&&url.empty()){store_status="Enter a valid HTTPS address";return;}
         if(open){BrowserLaunch(url);return;}
         if(!store::SaveBrowserBookmark(browser_focus,url)){store_status="Invalid address or bookmark could not be saved";return;}
         browser_bookmarks[browser_focus]=url;store_status=url.empty()?"Bookmark removed":"Bookmark saved";
@@ -2426,10 +2429,26 @@ namespace ul::menu::ui {
         if(!store::SaveBrowserStrict(choice==0)){store_status="Could not save browser protection";return;}
         browser_strict=choice==0;store_status="Browser protection saved for next launch";
     }
+    void GlassShell::BrowserRecent(){
+        if(store_job||Conservative())return;
+        auto options=browser_history;
+        options.push_back("Clear recent sites");options.push_back("Cancel");
+        const int choice=g_MenuApplication->DisplayDialog("Recent sites","Only hostnames are saved by GlassNX, not full URLs or search queries.",options,true);
+        if(choice<0)return;
+        if(static_cast<size_t>(choice)<browser_history.size()){
+            BrowserLaunch("https://"+browser_history[choice]);return;
+        }
+        if(static_cast<size_t>(choice)==browser_history.size()){
+            if(g_MenuApplication->DisplayDialog("Clear recent sites?","This clears the GlassNX launcher list, not NetSurf's own history or cookies.",{"Cancel","Clear"},true)!=1)return;
+            if(store::SaveBrowserHistory({})){browser_history.clear();store_status="Recent sites cleared";}
+            else store_status="Unable to clear recent sites";
+        }
+    }
     void GlassShell::RenderStoreBrowser(Renderer &r){
         Label(r,"Web Browser",470,195,55,750);
         Button(r,1350,195,470,65,browser_strict?"ZR  Strict protection":"ZR  Balanced protection",false,[this](){BrowserPrivacy();});
-        Label(r,"Independent HTTPS browser / separate homebrew app",470,263,32,1300);
+        Label(r,"Independent HTTPS browser",470,263,32,850);
+        Button(r,1350,269,470,50,"ZL  Recent sites",false,[this](){BrowserRecent();});
         for(int i=0;i<ul::glassnx::BrowserSlots;i++){
             const int y=325+i*117;
             const auto host=ul::glassnx::BrowserHost(browser_bookmarks[i]);
@@ -2478,7 +2497,8 @@ namespace ul::menu::ui {
         if(down&HidNpadButton_L){if(store_tab==0)OpenStoreBrowser();else SetStoreTab(store_tab-1);return;}
         if(down&HidNpadButton_R){if(store_tab==4)OpenStoreBrowser();else SetStoreTab((store_tab+1)%6);return;}
         if(store_tab==5){
-            if(down&HidNpadButton_ZR)BrowserPrivacy();
+            if(down&HidNpadButton_ZL)BrowserRecent();
+            else if(down&HidNpadButton_ZR)BrowserPrivacy();
             else if(down&HidNpadButton_A){if(browser_bookmarks[browser_focus].empty())BrowserEdit(true);else BrowserLaunch(browser_bookmarks[browser_focus]);}
             else if(down&HidNpadButton_Y)BrowserEdit(false);
             else if(down&HidNpadButton_X)BrowserEdit(true);

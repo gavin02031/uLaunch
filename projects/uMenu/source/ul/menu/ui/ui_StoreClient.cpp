@@ -219,12 +219,22 @@ namespace ul::menu::store {
         const auto name=BrowserBookmarkFile(slot);
         if(name.empty())return {};
         std::string url;
-        if(Read(Path(name.c_str()),499,url)&&BrowserUrl(url))return url;
+        const auto path=Path(name.c_str());
+        if(Read(path,499,url))return BrowserUrl(url)?url:std::string{};
+        if(Read(path+".old",499,url)&&BrowserUrl(url))return url;
         return {};
     }
     bool SaveBrowserBookmark(int slot,const std::string &url){
         const auto name=BrowserBookmarkFile(slot);
         return !name.empty()&&(url.empty()||BrowserUrl(url))&&MakeRoot()&&Save(Path(name.c_str()),url);
+    }
+    std::vector<std::string> BrowserHistory(){
+        std::string data;
+        if(!Read(Path("browser-history"),4000,data))Read(Path("browser-history.old"),4000,data);
+        return BrowserHistoryDecode(data);
+    }
+    bool SaveBrowserHistory(const std::vector<std::string> &history){
+        return MakeRoot()&&Save(Path("browser-history"),BrowserHistoryEncode(history));
     }
     bool BrowserStrict(){
         std::string s;
