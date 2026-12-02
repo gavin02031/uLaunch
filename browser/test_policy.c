@@ -25,5 +25,6 @@ int main(void){
     assert(!glassnx_strict_policy("balanced"));
     assert(glassnx_redirect_allowed_mode("example.org","example.net",true,true,false));
     assert(!glassnx_redirect_allowed_mode("example.org","example.net",true,false,false));
+    assert(!glassnx_redirect_allowed_mode("example.org","example.net",false,false,false));
     assert(!glassnx_redirect_allowed_mode("example.org","ads.doubleclick.net",true,true,false));
 }

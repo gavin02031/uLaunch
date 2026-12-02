@@ -35,7 +35,7 @@ static inline bool glassnx_redirect_allowed_mode(const char *from, const char *t
     if (!from || !to) return false;
     size_t f = glassnx_host_length(from), t = glassnx_host_length(to);
     return f != 0 && t != 0 && (!from_https || to_https) &&
-           (!strict || (f == t && strncasecmp(from,to,f) == 0)) &&
+           ((!strict && to_https) || (f == t && strncasecmp(from,to,f) == 0)) &&
            !glassnx_block_host(to);
 }
 static inline bool glassnx_redirect_allowed(const char *from,const char *to,

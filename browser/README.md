@@ -26,3 +26,6 @@ are not yet complete.
 
 ## GlassNX v0.45 prerelease
 The Store Browser now opens the independent NRO when it is installed at the path above; it does not fall back to Nintendo's web applet. The release workflow attaches the browser NRO, checksum, GPL license, and corresponding patched source separately from the HOME update ZIP. Existing Manager versions only install their fixed HOME allowlist and do not install the NRO. The browser is experimental and requires device testing.
+
+## v0.46 development
+Store > Browser > ZR selects Strict or Balanced. Strict permits same-host redirects; Balanced also permits redirects to other HTTPS hosts. Both retain the hostname ad filter and scripted window.open block, and reject HTTPS downgrades. The setting is read on the next browser launch; update the independent NRO as well as HOME. No browser download interception yet.
