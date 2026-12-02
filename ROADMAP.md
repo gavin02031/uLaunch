@@ -22,7 +22,7 @@ Later milestones are targets, not guarantees. Keep critical reliability fixes in
 ## v0.46 development status
 Browser launcher bookmarks, recent hosts, default and exact-host redirect
 preferences, and separate checksummed browser SD packaging are implemented.
-Live tabs, general download handoff, background transfers, and Store update
+Reviewed HTTPS file handoff to the verified queue is implemented. Live tabs, background transfers, and Store update
 discovery remain open. Core now returns through the existing HOME lifecycle
 when optional system applets reject launch. Startup error 2128-0100 still
 requires matched Core logs and an Atmosphère report from an affected console.

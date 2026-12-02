@@ -108,3 +108,28 @@ replace("netsurf/content/handlers/javascript/quickjs/runtime.js",
 replace("tools-switch/package.sh",
         '--create "NetSurf" "NetSurf Switch port" "3.12"',
         '--create "GlassNX Browser" "NetSurf Switch contributors" "0.46"')
+
+gui = "netsurf/frontends/framebuffer/gui.c"
+controls = (here / "glassnx_controls.inc").read_text()
+replace(gui, "static uint64_t fb_kbd_armed_time;", """#include <fcntl.h>
+#include <unistd.h>
+static int fb_url_enter(void *pw, char *text);
+""" + controls + "\nstatic uint64_t fb_kbd_armed_time;")
+replace(gui, "/* not media; returning NULL aborts the fetch */", """#ifdef __SWITCH__
+        if (url_s && strncmp(url_s, "https://", 8) == 0 &&
+            strlen(url_s) < sizeof(glassnx_pending_url)) {
+            strcpy(glassnx_pending_url, url_s);
+            if (parent && parent->status)
+                fbtk_set_text(parent->status, "Press Minus to review this download link");
+        } else {
+            glassnx_pending_url[0] = 0;
+        }
+#endif""")
+replace(gui, "case NSFB_KEY_DELETE:", """#ifdef __SWITCH__
+        case NSFB_KEY_F2: glassnx_address(gw); break;
+        case NSFB_KEY_F5: browser_window_reload(gw->bw, false); break;
+        case NSFB_KEY_F6: glassnx_stage_link(gw); break;
+#endif
+        case NSFB_KEY_DELETE:""")
+replace("libnsfb/src/surface/sdl2.c", "case SDL_CONTROLLER_BUTTON_START:",
+        "case SDL_CONTROLLER_BUTTON_BACK: code = NSFB_KEY_F6; break;\n        case SDL_CONTROLLER_BUTTON_START:")

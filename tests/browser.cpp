@@ -11,6 +11,15 @@ int main(){
     assert(BrowserNormalize("http://example.org").empty());
     assert(BrowserNormalize("https://example.org/'x").empty());
     assert(BrowserNormalize("   ").empty());
+    StoreItem transfer;
+    std::string digest(64,'A');
+    assert(BrowserTransfer("https://example.org/file","68719476736",digest,transfer));
+    assert(transfer.bytes==StoreMaxFileBytes && transfer.sha256==std::string(64,'a'));
+    assert(transfer.type=="file" && StoreSafeId(transfer.id));
+    for(auto invalid:{"","0","-5","1e3","68719476737","123456789012345"})
+        assert(!BrowserTransfer("https://example.org",invalid,digest,transfer));
+    assert(!BrowserTransfer("http://example.org","23",digest,transfer));
+    assert(!BrowserTransfer("https://example.org","23","abc",transfer));
     std::vector<std::string> h;
     BrowserRemember(h,"https://Example.org/path?token=secret");
     BrowserRemember(h,"https://another.org/");

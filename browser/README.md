@@ -11,12 +11,6 @@ CDN redirects and content may fail. They are not a complete ad blocker or
 a defense against all script-driven navigation. No DNS or firmware change
 is needed. No site-specific integration, credentials, or catalogs included.
 
-Upstream currently aborts non-media downloads. This build does not change
-that handler or implement automatic download interception; the existing
-GlassNX verified catalog queue is separate. Future general authorized file
-handoff requires explicit confirmation, an independently verified size and
-digest, and safe staging; no automatic installation.
-
 Build from the separate Build GlassNX Browser workflow. The artifact is
 experimental until compiled and tested on actual Switch hardware. Once
 validated, copy the NRO to /switch/GlassNX-Browser/GlassNX-Browser.nro and
@@ -28,7 +22,7 @@ are not yet complete.
 The Store Browser now opens the independent NRO when it is installed at the path above; it does not fall back to Nintendo's web applet. The release workflow attaches the browser NRO, checksum, GPL license, and corresponding patched source separately from the HOME update ZIP. Existing Manager versions only install their fixed HOME allowlist and do not install the NRO. The browser is experimental and requires device testing.
 
 ## v0.46 development
-Store > Browser > ZR selects Strict or Balanced. Strict permits same-host redirects; Balanced also permits redirects to other HTTPS hosts. Both retain the hostname ad filter and scripted window.open block, and reject HTTPS downgrades. The setting is read on the next browser launch; update the independent NRO as well as HOME. No browser download interception yet.
+Store > Browser > ZR selects Strict or Balanced. Strict permits same-host redirects; Balanced also permits redirects to other HTTPS hosts. Both retain the hostname ad filter and scripted window.open block, and reject HTTPS downgrades. The setting is read on the next browser launch; update the independent NRO as well as HOME.
 
 ### Site redirect preferences
 Select a bookmark, press ZR, then choose its hostname to set Strict,
@@ -42,3 +36,14 @@ The experimental browser artifact includes GlassNX-Browser-SD.zip.
 Verify SHA256SUMS beside the source archive and ZIP, then extract the
 ZIP at the SD root with the Switch powered off. Back up an existing NRO
 before replacing it. HOME and Manager can be updated independently.
+
+### Sending a file to Downloads
+Open a non-media HTTPS file link that NetSurf cannot render. With the page
+focused, press Minus and review the full URL. Choose Save link to store it
+on SD, including its query string. Close Browser with Plus. In HOME open
+Store > Browser > Download link, enter the publisher's byte count and
+SHA-256, and confirm. Start the transfer in Downloads. One link can wait
+at a time. Discard it from the same screen. Transfers use the Store staging,
+storage checks, FAT32 splitting, and verification. Sign-in cookies are not
+shared across processes. Browser X opens the address keyboard, Y reloads
+when the page has focus.

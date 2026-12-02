@@ -77,7 +77,7 @@ namespace ul::glassnx {
             StoreItem item;
             if(!entry.is_object()||!field(entry,"id",item.id,64)||!StoreSafeId(item.id)||!ids.insert(item.id).second||
                !field(entry,"name",item.name,128)||!field(entry,"type",item.type,24)||
-               (item.type!="homebrew"&&item.type!="backup"&&item.type!="media")||
+               (item.type!="homebrew"&&item.type!="backup"&&item.type!="media"&&item.type!="file")||
                !field(entry,"version",item.version,48)||!field(entry,"description",item.description,512,true)||
                !field(entry,"sha256",item.sha256,64)||!StoreDigest(item.sha256)||
                !field(entry,"url",item.url,2048)||!StoreHttpsUrl(item.url)||

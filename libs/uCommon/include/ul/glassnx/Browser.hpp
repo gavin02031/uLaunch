@@ -11,6 +11,26 @@ namespace ul::glassnx {
         if(s.find("://")==std::string::npos)s="https://"+s;
         return BrowserUrl(s)?s:std::string{};
     }
+    inline bool BrowserTransfer(const std::string &url,const std::string &size,std::string digest,StoreItem &out){
+        if(!BrowserUrl(url)||size.empty()||size.size()>11||!StoreDigest(digest))return false;
+        std::uint64_t bytes=0;
+        for(char c:size){
+            if(c<'0'||c>'9')return false;
+            bytes=bytes*10+static_cast<unsigned>(c-'0');
+        }
+        if(bytes==0||bytes>StoreMaxFileBytes)return false;
+        StoreItem item{};
+        item.id="web-"+digest.substr(0,32);
+        item.name="File from "+url.substr(8,url.find_first_of("/?",8)-8);
+        item.name.resize(std::min<std::size_t>(128,item.name.size()));
+        item.url=url;
+        item.type="file";
+        item.version="Unversioned";
+        item.sha256=digest;
+        item.bytes=bytes;
+        out=std::move(item);
+        return true;
+    }
     constexpr std::size_t BrowserHistoryLimit=8;
     inline std::string BrowserHost(const std::string &s){
         if(!BrowserUrl(s))return {};

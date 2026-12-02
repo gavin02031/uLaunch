@@ -251,6 +251,16 @@ namespace ul::menu::store {
         const auto record=mode==2?std::string{}:host+(mode==0?" strict":" balanced");
         return MakeRoot()&&Save(Path(name.c_str()),record);
     }
+    bool BrowserRequest(std::string &url){
+        const auto path=Path("browser-request");
+        url.clear();
+        if(!Regular(path))return false;
+        Read(path,499,url);
+        return true;
+    }
+    bool ClearBrowserRequest(){
+        return remove(Path("browser-request").c_str())==0;
+    }
     int ActiveSource(){
         std::string s;
         if(!Read(Path("active-source"),16,s))Read(Path("active-source.old"),16,s);

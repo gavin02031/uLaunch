@@ -2422,6 +2422,53 @@ namespace ul::menu::ui {
         if(!store::SaveBrowserBookmark(browser_focus,url)){store_status="Invalid address or bookmark could not be saved";return;}
         browser_bookmarks[browser_focus]=url;store_status=url.empty()?"Bookmark removed":"Bookmark saved";
     }
+    void GlassShell::BrowserDownload(){
+        if(store_job||Conservative()||!store_queue_ok)return;
+        std::string url;
+        if(!store::BrowserRequest(url)){
+            store_status="Open a file link in Browser and press Minus to send it to HOME";
+            return;
+        }
+        const auto host=ul::glassnx::BrowserHost(url);
+        const std::vector<std::string> options=host.empty()?std::vector<std::string>{"Discard","Cancel"}:
+            std::vector<std::string>{"Verify file details","Discard","Cancel"};
+        const int choice=g_MenuApplication->DisplayDialog("Browser download",host.empty()?"Invalid saved link":url,options,true);
+        if(choice==(host.empty()?0:1)){
+            if(g_MenuApplication->DisplayDialog("Discard saved link?","This clears the pending request.",{"Discard","Cancel"},true)==0)
+                store_status=store::ClearBrowserRequest()?"Link discarded":"Could not discard link";
+            return;
+        }
+        if(choice!=0||host.empty())return;
+        auto prompt=[](const char *guide,SwkbdType type,std::string &out){
+            SwkbdConfig cfg;
+            if(R_FAILED(swkbdCreate(&cfg,0)))return false;
+            swkbdConfigMakePresetDefault(&cfg);
+            swkbdConfigSetType(&cfg,type);
+            swkbdConfigSetGuideText(&cfg,guide);
+            char value[80]{};
+            const auto rc=ShowSwkbd(&cfg,value,sizeof(value));
+            swkbdClose(&cfg);
+            out=value;
+            return R_SUCCEEDED(rc);
+        };
+        std::string size,digest;
+        if(!prompt("Publisher file size in bytes",SwkbdType_NumPad,size)||
+           !prompt("Publisher SHA-256 (64 hexadecimal digits)",SwkbdType_All,digest))return;
+        ul::glassnx::StoreItem item;
+        if(!ul::glassnx::BrowserTransfer(url,size,digest,item)){
+            store_status="Invalid size or SHA-256. Link retained.";return;
+        }
+        if(g_MenuApplication->DisplayDialog("Queue verified download?",host+"  /  "+size+" bytes\nSHA-256 "+item.sha256+"\nSave to Downloads only.",{"Queue download","Cancel"},true)!=0)return;
+        auto match=std::find_if(store_queue.begin(),store_queue.end(),[&](const auto &row){return ul::glassnx::SameStoreItem(row.item,item);});
+        if(match==store_queue.end()){
+            if(store_queue.size()>=ul::glassnx::StoreMaxQueue){store_status="Download queue is full";return;}
+            store_queue.push_back({item,"Queued"});
+            if(!PersistStoreQueue()){store_queue.pop_back();return;}
+        }
+        const bool cleared=store::ClearBrowserRequest();
+        SetStoreTab(4);
+        store_status=cleared?"File is in Downloads":"File is in Downloads. Pending link could not be cleared.";
+    }
     void GlassShell::BrowserPrivacy(){
         if(store_job||Conservative())return;
         const auto &bookmark=browser_bookmarks[browser_focus];
@@ -2473,7 +2520,7 @@ namespace ul::menu::ui {
         Button(r,470,810,425,82,"A  Open bookmark",false,[this](){if(browser_bookmarks[browser_focus].empty())BrowserEdit(true);else BrowserLaunch(browser_bookmarks[browser_focus]);});
         Button(r,915,810,430,82,"Y  Edit bookmark",false,[this](){BrowserEdit(false);});
         Button(r,1365,810,455,82,"X  Enter address",false,[this](){BrowserEdit(true);});
-        Label(r,"Browser requires separate NRO. Verified catalogs use Downloads.",470,931,30,1350);
+        Button(r,470,915,620,66,"Minus  Download link",false,[this](){BrowserDownload();});
     }
     void GlassShell::YieldStoreCache(){
         if(store_job&&store_job->IsCacheOnly()){store_job->Stop();PollStore();}
@@ -2509,7 +2556,8 @@ namespace ul::menu::ui {
         if(down&HidNpadButton_L){if(store_tab==0)OpenStoreBrowser();else SetStoreTab(store_tab-1);return;}
         if(down&HidNpadButton_R){if(store_tab==4)OpenStoreBrowser();else SetStoreTab((store_tab+1)%6);return;}
         if(store_tab==5){
-            if(down&HidNpadButton_ZL)BrowserRecent();
+            if(down&HidNpadButton_Minus)BrowserDownload();
+            else if(down&HidNpadButton_ZL)BrowserRecent();
             else if(down&HidNpadButton_ZR)BrowserPrivacy();
             else if(down&HidNpadButton_A){if(browser_bookmarks[browser_focus].empty())BrowserEdit(true);else BrowserLaunch(browser_bookmarks[browser_focus]);}
             else if(down&HidNpadButton_Y)BrowserEdit(false);

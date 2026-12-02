@@ -104,6 +104,7 @@ namespace ul::menu::ui {
         int browser_focus=0;
         bool browser_strict=true;
         void BrowserPrivacy();
+        void BrowserDownload();
         void BrowserRecent();
         std::vector<std::string> browser_history;
         std::map<std::string,pu::sdl2::TextureHandle::Ref> store_download_art;
