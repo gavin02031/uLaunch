@@ -219,9 +219,7 @@ namespace ul::system::app {
     bool QueryApplicationNacpMisc(const u64 app_id, ApplicationNacpMisc &out_nacp_misc) {
         ScopedLock lock(g_ApplicationCacheLock);
 
-        const auto app_it = std::find_if(g_ApplicationCache->begin(), g_ApplicationCache->end(), [app_id](const auto &entry) {
-            return entry.first == app_id;
-        });
+        const auto app_it = g_ApplicationCache->find(app_id);
         if(app_it != g_ApplicationCache->end()) {
             out_nacp_misc = app_it->second;
             return true;
@@ -233,10 +231,6 @@ namespace ul::system::app {
     bool LoopQueryApplicationNacpMisc(const u64 app_id, ApplicationNacpMisc &out_nacp_misc) {
         u32 i = 0;
         while(true) {
-            if(IsQueryLocked()) {
-                continue;
-            }
-
             if(QueryApplicationNacpMisc(app_id, out_nacp_misc)) {
                 return true;
             }

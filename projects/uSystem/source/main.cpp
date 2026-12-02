@@ -1057,6 +1057,14 @@ namespace {
         }
     }
 
+    void HandleSystemAppletLaunch(const ActionType type, const Result rc) {
+        if(R_FAILED(rc)) {
+            UL_LOG_WARN("System applet action %u failed to start: 0x%x; returning to HOME",
+                static_cast<u32>(type), rc);
+        }
+        g_LastLibraryAppletLaunchedNotMenu = true;
+    }
+
     bool HandleAction(Action &action) {
         UL_LOG_INFO("Trying to handle action of type %d in queue", static_cast<u32>(action.type));
         switch(action.type) {
@@ -1105,7 +1113,7 @@ namespace {
                     UL_LOG_INFO("Launching homebrew '%s' over application 0x%016lX (target once: %s)...", action.launch_homebrew_application.app_target_input.nro_path, action.launch_homebrew_application.app_id, action.launch_homebrew_application.app_target_input.target_once ? "true" : "false");
 
                     // Query the NACP of the underlying application (we need to determine if it uses auto game recording)
-                    if(!app::LoopQueryApplicationNacpMisc(action.launch_homebrew_application.app_id, g_LaunchHomebrewApplicationNacpMisc)) {
+                    if(app::LoopQueryApplicationNacpMisc(action.launch_homebrew_application.app_id, g_LaunchHomebrewApplicationNacpMisc)) {
                         action.launch_homebrew_application.app_target_input.is_auto_game_recording = g_LaunchHomebrewApplicationNacpMisc.video_capture == 2;
                     }
                     else {
@@ -1139,9 +1147,7 @@ namespace {
             case ActionType::OpenAlbum: {
                 if(!la::IsActive()) {
                     UL_LOG_INFO("Launching PhotoViewer (ShowAllAlbumFilesForHomeMenu)...");
-                    UL_RC_ASSERT(la::OpenPhotoViewerAllAlbumFilesForHomeMenu());
-    
-                    g_LastLibraryAppletLaunchedNotMenu = true;
+                    HandleSystemAppletLaunch(action.type, la::OpenPhotoViewerAllAlbumFilesForHomeMenu());
                     return true;
                 }
                 break;
@@ -1158,9 +1164,7 @@ namespace {
             case ActionType::OpenUserPage: {
                 if(!la::IsActive()) {
                     UL_LOG_INFO("Launching MyPage (MyProfile)...");
-                    UL_RC_ASSERT(la::OpenMyPageMyProfile(g_SelectedUser));
-    
-                    g_LastLibraryAppletLaunchedNotMenu = true;
+                    HandleSystemAppletLaunch(action.type, la::OpenMyPageMyProfile(g_SelectedUser));
                     return true;
                 }
                 break;
@@ -1168,9 +1172,7 @@ namespace {
             case ActionType::OpenMiiEdit: {
                 if(!la::IsActive()) {
                     UL_LOG_INFO("Launching MiiEdit...");
-                    UL_RC_ASSERT(la::OpenMiiEdit());
-    
-                    g_LastLibraryAppletLaunchedNotMenu = true;
+                    HandleSystemAppletLaunch(action.type, la::OpenMiiEdit());
                     return true;
                 }
                 break;
@@ -1178,9 +1180,7 @@ namespace {
             case ActionType::OpenAddUser: {
                 if(!la::IsActive()) {
                     UL_LOG_INFO("Launching PlayerSelect (UserCreator)...");
-                    UL_RC_ASSERT(la::OpenPlayerSelectUserCreator());
-    
-                    g_LastLibraryAppletLaunchedNotMenu = true;
+                    HandleSystemAppletLaunch(action.type, la::OpenPlayerSelectUserCreator());
                     g_NextMenuLaunchAtStartup = true;
                     return true;
                 }
@@ -1189,9 +1189,7 @@ namespace {
             case ActionType::OpenNetConnect: {
                 if(!la::IsActive()) {
                     UL_LOG_INFO("Launching NetConnect...");
-                    UL_RC_ASSERT(la::OpenNetConnect());
-
-                    g_LastLibraryAppletLaunchedNotMenu = true;
+                    HandleSystemAppletLaunch(action.type, la::OpenNetConnect());
                     g_NextMenuLaunchAtSettings = true;
                     return true;
                 }
@@ -1200,9 +1198,7 @@ namespace {
             case ActionType::OpenCabinet: {
                 if(!la::IsActive()) {
                     UL_LOG_INFO("Launching Cabinet...");
-                    UL_RC_ASSERT(la::OpenCabinet(action.open_cabinet.type));
-    
-                    g_LastLibraryAppletLaunchedNotMenu = true;
+                    HandleSystemAppletLaunch(action.type, la::OpenCabinet(action.open_cabinet.type));
                     return true;
                 }
                 break;
@@ -1217,9 +1213,7 @@ namespace {
             case ActionType::OpenControllerKeyRemapping: {
                 if(!la::IsActive()) {
                     UL_LOG_INFO("Launching Controller (KeyRemapping)...");
-                    UL_RC_ASSERT(la::OpenControllerKeyRemappingForSystem(action.open_controller_key_remapping.npad_style_set, action.open_controller_key_remapping.hold_type));
-    
-                    g_LastLibraryAppletLaunchedNotMenu = true;
+                    HandleSystemAppletLaunch(action.type, la::OpenControllerKeyRemappingForSystem(action.open_controller_key_remapping.npad_style_set, action.open_controller_key_remapping.hold_type));
                     return true;
                 }
                 break;
