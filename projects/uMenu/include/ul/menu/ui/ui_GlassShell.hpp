@@ -102,6 +102,8 @@ namespace ul::menu::ui {
         void StartStoreDownload(int selected=-1);
         std::array<std::string,ul::glassnx::BrowserSlots> browser_bookmarks{};
         int browser_focus=0;
+        bool browser_strict=true;
+        void BrowserPrivacy();
         std::map<std::string,pu::sdl2::TextureHandle::Ref> store_download_art;
         std::vector<std::string> store_art_checked;
         void RestoreDownloadArtwork();

@@ -29,13 +29,22 @@ static inline bool glassnx_block_host(const char *host)
         if (glassnx_domain_match(host, domains[i])) return true;
     return false;
 }
-static inline bool glassnx_redirect_allowed(const char *from, const char *to,
-                                            bool from_https, bool to_https)
+static inline bool glassnx_redirect_allowed_mode(const char *from, const char *to,
+                                            bool from_https, bool to_https, bool strict)
 {
     if (!from || !to) return false;
     size_t f = glassnx_host_length(from), t = glassnx_host_length(to);
-    return f != 0 && f == t && (!from_https || to_https) &&
-           strncasecmp(from,to,f) == 0 &&
+    return f != 0 && t != 0 && (!from_https || to_https) &&
+           (!strict || (f == t && strncasecmp(from,to,f) == 0)) &&
            !glassnx_block_host(to);
+}
+static inline bool glassnx_redirect_allowed(const char *from,const char *to,
+                                            bool from_https,bool to_https)
+{
+    return glassnx_redirect_allowed_mode(from,to,from_https,to_https,true);
+}
+static inline bool glassnx_strict_policy(const char *value)
+{
+    return !value || strcmp(value,"balanced") != 0;
 }
 #endif

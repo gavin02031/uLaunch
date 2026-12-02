@@ -2386,7 +2386,7 @@ namespace ul::menu::ui {
         if(hub_mode!=16)OpenStore();
         if(hub_mode!=16)return;
         for(int i=0;i<ul::glassnx::BrowserSlots;++i)browser_bookmarks[i]=store::BrowserBookmark(i);
-        browser_focus=0;SetStoreTab(5);
+        browser_strict=store::BrowserStrict();browser_focus=0;SetStoreTab(5);
     }
     void GlassShell::BrowserLaunch(const std::string &url){
         if(store_job||Conservative()||!ul::glassnx::BrowserUrl(url)){store_status="Enter an HTTPS address (499 bytes max)";return;}
@@ -2419,8 +2419,16 @@ namespace ul::menu::ui {
         if(!store::SaveBrowserBookmark(browser_focus,url)){store_status="Invalid address or bookmark could not be saved";return;}
         browser_bookmarks[browser_focus]=url;store_status=url.empty()?"Bookmark removed":"Bookmark saved";
     }
+    void GlassShell::BrowserPrivacy(){
+        if(store_job||Conservative())return;
+        const int choice=g_MenuApplication->DisplayDialog("Browser protection","Strict blocks cross-domain HTTP redirects. Balanced permits HTTPS redirects between sites. Both keep ad-domain and scripted-popup blocking enabled; HTTPS downgrades remain blocked.",{"Strict","Balanced","Cancel"},true);
+        if(choice!=0&&choice!=1)return;
+        if(!store::SaveBrowserStrict(choice==0)){store_status="Could not save browser protection";return;}
+        browser_strict=choice==0;store_status="Browser protection saved for next launch";
+    }
     void GlassShell::RenderStoreBrowser(Renderer &r){
-        Label(r,"Web Browser",470,195,55,1300);
+        Label(r,"Web Browser",470,195,55,750);
+        Button(r,1350,195,470,65,browser_strict?"ZR  Strict protection":"ZR  Balanced protection",false,[this](){BrowserPrivacy();});
         Label(r,"Independent HTTPS browser / separate homebrew app",470,263,32,1300);
         for(int i=0;i<ul::glassnx::BrowserSlots;i++){
             const int y=325+i*117;
@@ -2470,7 +2478,8 @@ namespace ul::menu::ui {
         if(down&HidNpadButton_L){if(store_tab==0)OpenStoreBrowser();else SetStoreTab(store_tab-1);return;}
         if(down&HidNpadButton_R){if(store_tab==4)OpenStoreBrowser();else SetStoreTab((store_tab+1)%6);return;}
         if(store_tab==5){
-            if(down&HidNpadButton_A){if(browser_bookmarks[browser_focus].empty())BrowserEdit(true);else BrowserLaunch(browser_bookmarks[browser_focus]);}
+            if(down&HidNpadButton_ZR)BrowserPrivacy();
+            else if(down&HidNpadButton_A){if(browser_bookmarks[browser_focus].empty())BrowserEdit(true);else BrowserLaunch(browser_bookmarks[browser_focus]);}
             else if(down&HidNpadButton_Y)BrowserEdit(false);
             else if(down&HidNpadButton_X)BrowserEdit(true);
             else if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))browser_focus=std::max(0,browser_focus-1);

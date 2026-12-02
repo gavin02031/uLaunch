@@ -197,5 +197,13 @@
       "Recover from failed browser/homebrew applet launch and missing homebrew chooser output; close finished/failed applet holders."
     ],
     "limitations": "Development preview. Four switchable catalogs (not aggregated), PNG detail artwork only; no grid art cache, background transfers or automatic installation. Files are staged in /glassnx/store/downloads; max 64 GiB per catalog item; larger files saved as multipart archives, not automatically installed. No bundled personal sources. Hardware verification required. Resume requires server HTTP byte-range support; old unmarked partials require manual inspection. Hardware resume tests pending. Independent browser NRO is a separate experimental artifact and must be installed separately; no general file download interception or background transfers. The original startup fatal has not been reproduced on hardware. Strict cross-domain redirect filtering may break some legitimate sites. Download artwork uses a bounded SD cache; new network lookups require explicit input and an exact title match."
+  },
+  "GlassNX-v0.46": {
+    "title": "Browser & Store 2.0",
+    "changes": [
+      "New milestone: Browser & Store 2.0, moved forward from v0.70.",
+      "Configurable strict and balanced browser redirect protection, with persistent local settings and ad-domain and popup protections retained."
+    ],
+    "limitations": "Development preview. Independent browser NRO and HOME must be updated together. General browser downloads, background transfers, tabbed browsing and homebrew update integration remain unfinished. Hardware validation required."
   }
 }

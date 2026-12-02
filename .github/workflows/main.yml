@@ -54,22 +54,22 @@ jobs:
         cp SdOut/switch/GlassNXManager.nro SdOut/switch/GlassNXRecovery.nro
         cmp SdOut/glassnx/bin/uSystem/exefs.nsp SdOut/atmosphere/contents/0100000000001000/exefs.nsp
         grep -Fq '"/glassnx/bin/uMenu"' projects/uSystem/source/main.cpp
-        grep -aFq 'GlassNX v0.45' projects/uMenu/uMenu.elf
-        printf 'GlassNX v0.45\nCommit: %s\n' "$GITHUB_SHA" > SdOut/glassnx/BUILD.txt
+        grep -aFq 'GlassNX v0.46' projects/uMenu/uMenu.elf
+        printf 'GlassNX v0.46\nCommit: %s\n' "$GITHUB_SHA" > SdOut/glassnx/BUILD.txt
         test -s /etc/ssl/certs/ca-certificates.crt
         cp /etc/ssl/certs/ca-certificates.crt SdOut/glassnx/cacert.pem
         mkdir -p SdOut/glassnx/desktop-tools
         cp tools/glassnx_artwork.py tools/glassnx_presence.py tools/GLASSNX-INTEGRATIONS.md tools/GLASSNX-HARDWARE-QA.md SdOut/glassnx/desktop-tools/
         python3 -m py_compile tools/glassnx_artwork.py tools/glassnx_presence.py
         python3 tests/test_presence.py
-        (cd SdOut && zip -r ../GlassNX-v0.45.zip atmosphere glassnx switch)
-        unzip -t GlassNX-v0.45.zip
-        python3 tools/check_glassnx_package.py GlassNX-v0.45.zip
+        (cd SdOut && zip -r ../GlassNX-v0.46.zip atmosphere glassnx switch)
+        unzip -t GlassNX-v0.46.zip
+        python3 tools/check_glassnx_package.py GlassNX-v0.46.zip
         
     - uses: actions/upload-artifact@v4
       with:
-        name: GlassNX-v0.45
-        path: GlassNX-v0.45.zip
+        name: GlassNX-v0.46
+        path: GlassNX-v0.46.zip
         if-no-files-found: error
 
   material-smoke:
@@ -183,7 +183,7 @@ jobs:
   publish-release:
     # Explicit release request: the existing manual input or the exact milestone commit.
     # Never publish an ordinary development push; all required jobs must pass.
-    if: github.repository == 'gavin02031/uLaunch' && github.ref == 'refs/heads/glassnx' && ((github.event_name == 'workflow_dispatch' && inputs.publish == true) || (github.event_name == 'push' && github.event.head_commit.message == 'Release GlassNX v0.45 prerelease'))
+    if: github.repository == 'gavin02031/uLaunch' && github.ref == 'refs/heads/glassnx' && github.event_name == 'workflow_dispatch' && inputs.publish == true
     needs: [uLaunch, material-smoke]
     runs-on: ubuntu-latest
     permissions:
@@ -201,24 +201,6 @@ jobs:
         pattern: GlassNX-v*
         path: release-package
         merge-multiple: true
-    # Browser source has not changed since this successful independent build.
-    - name: Retrieve verified v0.45 independent browser
-      uses: actions/download-artifact@v4
-      with:
-        name: GlassNX-Browser-experimental
-        path: release-browser
-        repository: gavin02031/uLaunch
-        run-id: 46788198838
-        github-token: ${{ github.token }}
-    - name: Verify browser provenance
-      shell: bash
-      run: |
-        set -euo pipefail
-        git diff --quiet f50f7db0acc9c34b8fe85329fb64e3b442cddc54 HEAD -- browser/upstream.txt browser/apply.py browser/glassnx_policy.h browser/test_policy.c .github/workflows/browser.yml
-        cmp browser/upstream.txt release-browser/UPSTREAM.txt
-        (cd release-browser && sha256sum -c GlassNX-Browser.nro.sha256)
-        test -s release-browser/GlassNX-Browser-source.tar.gz
-        test -s release-browser/COPYING
     - name: Publish verified direct ZIP
       shell: bash
       env:
@@ -251,8 +233,4 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
         fi
         sha256sum "$package" | sed 's|release-package/||' > "$package.sha256"
-        [[ "$tag" == "GlassNX-v0.45" ]] || { echo "This milestone browser artifact applies only to v0.45"; exit 1; }
-        gh release create "$tag" "$package" "$package.sha256" \
-          release-browser/GlassNX-Browser.nro release-browser/GlassNX-Browser.nro.sha256 \
-          release-browser/GlassNX-Browser-source.tar.gz release-browser/COPYING release-browser/UPSTREAM.txt \
-          --verify-tag --title "$title" --notes-file release-notes.txt --prerelease
+        gh release create "$tag" "$package" "$package.sha256" --verify-tag --title "$title" --notes-file release-notes.txt --prerelease

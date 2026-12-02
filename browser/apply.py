@@ -34,7 +34,7 @@ replace("netsurf/content/fetch.c",
 
 replace("netsurf/content/llcache.c",
         '#include "content/fetch.h"',
-        '#include "content/fetch.h"\n#include "content/glassnx_policy.h"')
+        '#include "content/fetch.h"\n#include "content/glassnx_policy.h"\n#include <stdio.h>')
 replace("netsurf/content/llcache.c",
         "\t/* Bail out if we've no way of handling this URL */",
         """#ifdef __SWITCH__
@@ -42,10 +42,21 @@ replace("netsurf/content/llcache.c",
     lwc_string *dst_host = nsurl_get_component(dst_url, NSURL_HOST);
     bool allowed = true;
     if (src_host != NULL) {
-        allowed = glassnx_redirect_allowed(lwc_string_data(src_host),
+        static int strict_mode = -1;
+        if (strict_mode < 0) {
+            char value[16] = {0};
+            FILE *fp = fopen("sdmc:/glassnx/store/browser-policy", "rb");
+            if (fp != NULL) {
+                size_t n = fread(value, 1, sizeof(value)-1, fp);
+                if (ferror(fp) || !feof(fp) || n == 0) value[0] = 0;
+                fclose(fp);
+            }
+            strict_mode = glassnx_strict_policy(value);
+        }
+        allowed = glassnx_redirect_allowed_mode(lwc_string_data(src_host),
                 dst_host ? lwc_string_data(dst_host) : NULL,
                 strncasecmp(nsurl_access(src_url), "https:", 6) == 0,
-                strncasecmp(nsurl_access(dst_url), "https:", 6) == 0);
+                strncasecmp(nsurl_access(dst_url), "https:", 6) == 0, strict_mode != 0);
     }
     if (src_host) lwc_string_unref(src_host);
     if (dst_host) lwc_string_unref(dst_host);
@@ -61,4 +72,4 @@ replace("netsurf/content/handlers/javascript/quickjs/runtime.js",
 # Preserve upstream credits and GPLv2 notices; rebrand only application metadata.
 replace("tools-switch/package.sh",
         '--create "NetSurf" "NetSurf Switch port" "3.12"',
-        '--create "GlassNX Browser" "NetSurf Switch contributors" "0.45"')
+        '--create "GlassNX Browser" "NetSurf Switch contributors" "0.46"')

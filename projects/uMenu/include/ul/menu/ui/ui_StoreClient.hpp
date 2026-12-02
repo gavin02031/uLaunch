@@ -10,6 +10,8 @@ namespace ul::menu::store {
     std::string SavedSource(int slot=0);
     std::string BrowserBookmark(int slot);
     bool SaveBrowserBookmark(int slot,const std::string &url);
+    bool BrowserStrict();
+    bool SaveBrowserStrict(bool strict);
     int ActiveSource();
     bool SaveActiveSource(int slot);
     std::string SourceLabel(int slot);

@@ -226,6 +226,13 @@ namespace ul::menu::store {
         const auto name=BrowserBookmarkFile(slot);
         return !name.empty()&&(url.empty()||BrowserUrl(url))&&MakeRoot()&&Save(Path(name.c_str()),url);
     }
+    bool BrowserStrict(){
+        std::string s;
+        return !Read(Path("browser-policy"),15,s)||s!="balanced";
+    }
+    bool SaveBrowserStrict(bool strict){
+        return MakeRoot()&&Save(Path("browser-policy"),strict?"strict":"balanced");
+    }
     int ActiveSource(){
         std::string s;
         if(!Read(Path("active-source"),16,s))Read(Path("active-source.old"),16,s);
