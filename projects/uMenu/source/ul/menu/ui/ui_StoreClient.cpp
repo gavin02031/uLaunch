@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cerrno>
 #include <sys/stat.h>
+#include <ul/glassnx/Brand.hpp>
 #include <sys/statvfs.h>
 namespace ul::menu::store {
     using namespace ul::glassnx;
@@ -159,7 +160,7 @@ namespace ul::menu::store {
             auto c=curl_easy_init();
             if(!c){socketExit();message="HTTPS initialization failed";return false;}
             curl_easy_setopt(c,CURLOPT_URL,url.c_str());
-            curl_easy_setopt(c,CURLOPT_USERAGENT,"GlassNX-Store/0.45");
+            curl_easy_setopt(c,CURLOPT_USERAGENT,"GlassNX-Store/" GLASSNX_VERSION_STRING);
             curl_easy_setopt(c,CURLOPT_CAINFO,CA);
             curl_easy_setopt(c,CURLOPT_SSL_VERIFYPEER,1L);
             curl_easy_setopt(c,CURLOPT_SSL_VERIFYHOST,2L);
@@ -235,6 +236,16 @@ namespace ul::menu::store {
     }
     bool SaveBrowserHistory(const std::vector<std::string> &history){
         return MakeRoot()&&Save(Path("browser-history"),BrowserHistoryEncode(history));
+    }
+    unsigned BrowserFilters(){
+        std::string value;
+        if(!Read(Path("browser-filters"),2,value)||value.size()!=2||
+           value.find_first_not_of("01")!=std::string::npos)return 3;
+        return (value[0]=='1'?1u:0u)|(value[1]=='1'?2u:0u);
+    }
+    bool SaveBrowserFilters(unsigned flags){
+        const std::string value={flags&1?'1':'0',flags&2?'1':'0'};
+        return flags<4&&MakeRoot()&&Save(Path("browser-filters"),value);
     }
     bool BrowserStrict(){
         std::string s;

@@ -12,6 +12,8 @@ namespace ul::menu::store {
     bool SaveBrowserBookmark(int slot,const std::string &url);
     std::vector<std::string> BrowserHistory();
     bool SaveBrowserHistory(const std::vector<std::string> &history);
+    unsigned BrowserFilters();
+    bool SaveBrowserFilters(unsigned flags);
     bool BrowserStrict();
     bool SaveBrowserStrict(bool strict);
     bool SaveBrowserSite(int slot,const std::string &url,int mode);

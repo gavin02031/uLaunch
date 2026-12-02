@@ -30,14 +30,41 @@ static inline bool glassnx_block_host(const char *host)
         if (glassnx_domain_match(host, domains[i])) return true;
     return false;
 }
-static inline bool glassnx_redirect_allowed_mode(const char *from, const char *to,
-                                            bool from_https, bool to_https, bool strict)
+/* Two ASCII digits: 1 blocks, 0 allows. Invalid input retains both filters. */
+static inline unsigned glassnx_filter_flags(const char *value,size_t size)
+{
+    if (size != 2 || (value[0] != '0' && value[0] != '1') ||
+        (value[1] != '0' && value[1] != '1')) return 3;
+    return (value[0] == '1' ? 1u : 0u) | (value[1] == '1' ? 2u : 0u);
+}
+static inline unsigned glassnx_filters(void)
+{
+    static int flags = -1;
+    if (flags < 0) {
+        flags = 3;
+        FILE *file = fopen("sdmc:/glassnx/store/browser-filters","rb");
+        if (file) {
+            char value[3];
+            size_t count = fread(value, 1, sizeof(value), file);
+            if (!ferror(file)) flags = (int)glassnx_filter_flags(value, count);
+            fclose(file);
+        }
+    }
+    return (unsigned)flags;
+}
+static inline bool glassnx_redirect_with_filters(const char *from, const char *to,
+                                            bool from_https, bool to_https, bool strict, bool block_ads)
 {
     if (!from || !to) return false;
     size_t f = glassnx_host_length(from), t = glassnx_host_length(to);
     return f != 0 && t != 0 && (!from_https || to_https) &&
            ((!strict && to_https) || (f == t && strncasecmp(from,to,f) == 0)) &&
-           !glassnx_block_host(to);
+           (!block_ads || !glassnx_block_host(to));
+}
+static inline bool glassnx_redirect_allowed_mode(const char *from,const char *to,
+                                            bool from_https,bool to_https,bool strict)
+{
+    return glassnx_redirect_with_filters(from,to,from_https,to_https,strict,true);
 }
 static inline bool glassnx_redirect_allowed(const char *from,const char *to,
                                             bool from_https,bool to_https)

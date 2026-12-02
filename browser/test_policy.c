@@ -1,6 +1,12 @@
 #include "glassnx_policy.h"
 #include <assert.h>
 int main(void){
+    assert(glassnx_filter_flags("10",2)==1);
+    assert(glassnx_filter_flags("01",2)==2);
+    assert(glassnx_filter_flags("00",2)==0);
+    assert(glassnx_filter_flags("0",1)==3 && glassnx_filter_flags("02",2)==3);
+    assert(glassnx_redirect_with_filters("example.org","doubleclick.net",true,true,false,false));
+    assert(!glassnx_redirect_with_filters("example.org","doubleclick.net",true,false,false,false));
     assert(glassnx_site_bookmarked("example.org strict","https://EXAMPLE.org?x"));
     assert(!glassnx_site_bookmarked("example.org strict","https://example.org.invalid"));
     assert(glassnx_site_mode("example.org balanced","Example.org.")==0);

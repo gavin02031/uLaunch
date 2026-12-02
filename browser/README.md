@@ -3,7 +3,7 @@ Independent Nintendo Switch NRO, based on the pinned etonedemid/netsurf-switch
 tree (NetSurf GPLv2). Built separately from HOME, preserving upstream license
 and corresponding patched source. Do not link into the HOME executable.
 
-This initial build adds a small hostname-based ad filter (label-boundary
+The default configuration uses a small hostname-based ad filter (label-boundary
 matching), disables scripted window.open, and rejects cross-host network
 redirects and HTTPS downgrades. Same-host redirects remain supported.
 These are deliberately conservative defaults: some legitimate sign-ins,
@@ -22,7 +22,7 @@ are not yet complete.
 The Store Browser now opens the independent NRO when it is installed at the path above; it does not fall back to Nintendo's web applet. The release workflow attaches the browser NRO, checksum, GPL license, and corresponding patched source separately from the HOME update ZIP. Existing Manager versions only install their fixed HOME allowlist and do not install the NRO. The browser is experimental and requires device testing.
 
 ## v0.46 development
-Store > Browser > ZR selects Strict or Balanced. Strict permits same-host redirects; Balanced also permits redirects to other HTTPS hosts. Both retain the hostname ad filter and scripted window.open block, and reject HTTPS downgrades. The setting is read on the next browser launch; update the independent NRO as well as HOME.
+Store > Browser > ZR selects Strict or Balanced. Strict permits same-host redirects; Balanced also permits redirects to other HTTPS hosts. Both reject HTTPS downgrades. Ad-domain and scripted window.open blocking are enabled by default. Under ZR > Content filters each can be toggled independently. The setting is read on the next browser launch; update the independent NRO as well as HOME.
 
 ### Site redirect preferences
 Select a bookmark, press ZR, then choose its hostname to set Strict,

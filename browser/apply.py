@@ -25,7 +25,7 @@ replace("netsurf/content/fetch.c",
         """#ifdef __SWITCH__
     lwc_string *policy_host = nsurl_get_component(url, NSURL_HOST);
     if (policy_host != NULL) {
-        bool blocked = glassnx_block_host(lwc_string_data(policy_host));
+        bool blocked = (glassnx_filters() & 1u) && glassnx_block_host(lwc_string_data(policy_host));
         lwc_string_unref(policy_host);
         if (blocked) return NSERROR_BAD_URL;
     }
@@ -88,10 +88,10 @@ replace("netsurf/content/llcache.c",
                 break;
             }
         }
-        allowed = glassnx_redirect_allowed_mode(lwc_string_data(src_host),
+        allowed = glassnx_redirect_with_filters(lwc_string_data(src_host),
                 dst_host ? lwc_string_data(dst_host) : NULL,
                 strncasecmp(nsurl_access(src_url), "https:", 6) == 0,
-                strncasecmp(nsurl_access(dst_url), "https:", 6) == 0, mode != 0);
+                strncasecmp(nsurl_access(dst_url), "https:", 6) == 0, mode != 0, (glassnx_filters() & 1u) != 0);
     }
     if (src_host) lwc_string_unref(src_host);
     if (dst_host) lwc_string_unref(dst_host);
@@ -102,7 +102,9 @@ replace("netsurf/content/llcache.c",
 # Upstream window.open redirects the current page rather than opening a window.
 replace("netsurf/content/handlers/javascript/quickjs/runtime.js",
         "global.open = function (url) { if (url) location.href = url; return null; };",
-        "global.open = function () { return null; }; // GlassNX: block scripted popups.")
+        """global.open = global.__glassnxBlockPopups !== false
+    ? function () { return null; }
+    : function (url) { if (url) location.href = url; return null; };""")
 
 # Preserve upstream credits and GPLv2 notices; rebrand only application metadata.
 replace("tools-switch/package.sh",
@@ -248,3 +250,32 @@ replace(gui, """case 'k': /* bookmark this page */
             w = FB_BKM_BUTTON_WIDTH;
             h = -padding;
             break;""")
+
+dom = "netsurf/content/handlers/javascript/quickjs/qjs_dom.c"
+replace(dom, '#include "utils/config.h"', '#include "utils/config.h"\n#include "content/glassnx_policy.h"')
+replace(dom, 'JS_SetPropertyStr(ctx, global, "self",', '''JS_SetPropertyStr(ctx, global, "__glassnxBlockPopups", JS_NewBool(ctx, (glassnx_filters() & 2u) != 0));
+    JS_SetPropertyStr(ctx, global, "self",''')
+
+runtime = "netsurf/content/handlers/javascript/quickjs/runtime.js"
+replace(runtime, """TextEncoder.prototype.encodeInto = function (s, dest) {
+	var b = utf8Encode(toStr(s)), n = Math.min(b.length, dest.length);
+	dest.set(b.subarray(0, n));
+	return { read: s.length, written: n };
+};""", (here / "encode_into.js").read_text().strip())
+replace(runtime, "this._list = init._list.slice();",
+        "this._list = init._list.map(function (p) { return p.slice(); });")
+replace(runtime, """delete: function (k) { k = toStr(k); this._list = this._list.filter(function (p) { return p[0] !== k; }); this._update(); },""",
+        """delete: function (k, v) {
+        k = toStr(k);
+        if (v !== undefined) v = toStr(v);
+        this._list = this._list.filter(function (p) {
+            return p[0] !== k || (v !== undefined && p[1] !== v);
+        });
+        this._update();
+    },""")
+params_getall = "getAll: function (k) { k = toStr(k); return this._list.filter(function (p) { return p[0] === k; }).map(function (p) { return p[1]; }); },\n\t"
+replace(runtime, params_getall + "has: function (k) { return this.get(k) !== null; },",
+        params_getall + """has: function (k, v) {
+        k = toStr(k);
+        return v === undefined ? this.get(k) !== null : this.getAll(k).indexOf(toStr(v)) >= 0;
+    },""")

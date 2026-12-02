@@ -25,6 +25,8 @@ jobs:
           git -C "$RUNNER_TEMP/netsurf-switch" checkout --detach FETCH_HEAD
           test "$(git -C "$RUNNER_TEMP/netsurf-switch" rev-parse HEAD)" = "${spec[1]}"
           python3 browser/apply.py "$RUNNER_TEMP/netsurf-switch"
+      - name: Check patched JavaScript compatibility
+        run: node browser/test_runtime.js "$RUNNER_TEMP/netsurf-switch/netsurf/content/handlers/javascript/quickjs/runtime.js"
       - name: Preserve corresponding patched source
         run: |
           mkdir -p "$RUNNER_TEMP/browser-dist"

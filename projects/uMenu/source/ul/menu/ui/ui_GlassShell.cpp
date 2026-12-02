@@ -2494,10 +2494,20 @@ namespace ul::menu::ui {
         const auto &bookmark=browser_bookmarks[browser_focus];
         const auto host=ul::glassnx::BrowserHost(bookmark);
         const std::vector<std::string> scopes=host.empty()
-            ?std::vector<std::string>{"All sites","Cancel"}
-            :std::vector<std::string>{"All sites",host,"Cancel"};
+            ?std::vector<std::string>{"Default redirects","Content filters","Cancel"}
+            :std::vector<std::string>{"Default redirects","Content filters",host,"Cancel"};
         const int scope=g_MenuApplication->DisplayDialog("Browser protection","Choose the default or a redirect rule for the selected bookmark host.",scopes,true);
-        if(scope==1&&!host.empty()){
+        if(scope==1){
+            const unsigned flags=store::BrowserFilters();
+            const int filter=g_MenuApplication->DisplayDialog("Content filters",
+                "Changes apply on the next browser launch. Allowed scripted popups navigate the current tab.",
+                {flags&1?"Ad domains: blocked":"Ad domains: allowed",
+                 flags&2?"Scripted popups: blocked":"Scripted popups: allowed","Cancel"},true);
+            if(filter==0||filter==1)store_status=store::SaveBrowserFilters(flags^(1u<<filter))?
+                "Content filter saved for next launch":"Could not save content filter";
+            return;
+        }
+        if(scope==2&&!host.empty()){
             const int mode=g_MenuApplication->DisplayDialog(host,"Strict keeps redirects on this host. Balanced allows redirects to other HTTPS hosts.",{"Strict","Balanced","Use default","Cancel"},true);
             if(mode>=0&&mode<3)store_status=store::SaveBrowserSite(browser_focus,bookmark,mode)?"Site rule saved for next launch":"Could not save site rule";
             return;
