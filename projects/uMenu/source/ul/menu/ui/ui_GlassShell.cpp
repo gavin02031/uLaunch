@@ -2170,6 +2170,15 @@ namespace ul::menu::ui {
             }
             return true;
         }
+        bool ReadSoftwareSizes(ul::glassnx::StorageSoftware &title){
+            title.internal_bytes=title.sd_bytes=-1;
+            NsApplicationOccupiedSize occupied{};
+            if(R_FAILED(nsCalculateApplicationOccupiedSize(title.id,&occupied)))return false;
+            const auto *raw=reinterpret_cast<const std::uint8_t*>(&occupied);
+            if(title.location&1u)title.internal_bytes=ul::glassnx::DecodeOccupiedSize(raw,sizeof(occupied),NcmStorageId_BuiltInUser);
+            if(title.location&2u)title.sd_bytes=ul::glassnx::DecodeOccupiedSize(raw,sizeof(occupied),NcmStorageId_SdCard);
+            return (!(title.location&1u)||title.internal_bytes>=0)&&(!(title.location&2u)||title.sd_bytes>=0);
+        }
         std::string SoftwareName(u64 id,bool &named){
             named=false;
             auto data=std::make_unique<NsApplicationControlData>();
@@ -2827,12 +2836,7 @@ namespace ul::menu::ui {
                 if(location&3u){
                     ul::glassnx::StorageSoftware title{id,"",location};
                     title.name=SoftwareName(id,title.named);
-                    NsApplicationOccupiedSize occupied{};
-                    if(R_SUCCEEDED(nsCalculateApplicationOccupiedSize(id,&occupied))){
-                        const auto *raw=reinterpret_cast<const std::uint8_t*>(&occupied);
-                        if(location&1u)title.internal_bytes=ul::glassnx::DecodeOccupiedSize(raw,sizeof(occupied),NcmStorageId_BuiltInUser);
-                        if(location&2u)title.sd_bytes=ul::glassnx::DecodeOccupiedSize(raw,sizeof(occupied),NcmStorageId_SdCard);
-                    }
+                    ReadSoftwareSizes(title);
                     storage_all_titles.push_back(std::move(title));
                 }
             }
@@ -2843,29 +2847,46 @@ namespace ul::menu::ui {
         next_metrics={};ReadMetrics();ReadInternalStorage();
     }
     void GlassShell::ArchiveStorageSoftware(){
+        using namespace ul::glassnx;
         if(Conservative()||storage_focus<0||storage_focus>=static_cast<int>(storage_titles.size()))return;
         const auto title=storage_titles[storage_focus];
-        if(!title.named){g_MenuApplication->ShowNotification("Title name unavailable; archive blocked. Use Nintendo HOME settings.");return;}
-        unsigned now=0;
-        if(!SoftwareLocation(title.id,now)||now!=title.location||!ul::glassnx::CanArchiveStorage(now,storage_sd)){
-            g_MenuApplication->DisplayDialog("Archive unavailable","Storage changed, or this title includes game-card/unknown content. No changes made.",{"OK"},true);
+        if(!CanRemoveSoftware(title,storage_sd)){
+            g_MenuApplication->ShowNotification("Name or size unavailable, or content restricted. Press Y to refresh.");return;
+        }
+        auto verified=title;
+        bool running=true;
+        if(R_FAILED(nsIsAnyApplicationRunning(&running))||running||
+            !SoftwareLocation(title.id,verified.location)||verified.location!=title.location||
+            !ReadSoftwareSizes(verified)||verified.internal_bytes!=title.internal_bytes||verified.sd_bytes!=title.sd_bytes){
+            g_MenuApplication->DisplayDialog("Software changed","Close running games and refresh the storage list before removing software. No changes made.",{"OK"},true);
             RefreshStorageSoftware();return;
         }
-        const auto confirm=g_MenuApplication->DisplayDialog("Archive software?",
-            title.name+"\nRemove downloaded software, updates and add-on content from ALL installed locations. Save data is not selected for deletion. Redownload may be required.",
-            {"Cancel","Archive"},true);
+        const auto summary=title.name+"\nSystem memory: "+((title.location&1u)?FormatStorageBytes(title.internal_bytes):std::string("Not installed"))+
+            "\nmicroSD: "+((title.location&2u)?FormatStorageBytes(title.sd_bytes):std::string("Not installed"))+
+            "\nRemove installed software, updates and DLC from all drives. Keep save data and HOME icon. Redownload may be required.";
+        const auto confirm=g_MenuApplication->DisplayDialog("Delete installed software (archive)?",summary,{"Cancel","Remove software"},true);
         if(confirm!=1)return;
-        unsigned verified=0;
-        if(Conservative()||!SoftwareLocation(title.id,verified)||verified!=now){
-            g_MenuApplication->ShowNotification("Storage changed; archive canceled");RefreshStorageSoftware();return;
+        running=true;
+        if(Conservative()||R_FAILED(nsIsAnyApplicationRunning(&running))||running||
+            !SoftwareLocation(title.id,verified.location)||verified.location!=title.location||
+            !ReadSoftwareSizes(verified)||verified.internal_bytes!=title.internal_bytes||verified.sd_bytes!=title.sd_bytes){
+            g_MenuApplication->ShowNotification("Software changed; removal canceled");RefreshStorageSoftware();return;
         }
+        next_metrics={};ReadMetrics();ReadInternalStorage();
+        const auto before_internal=internal_free,before_sd=free_bytes;
         const auto rc=nsDeleteApplicationEntity(title.id);
         if(R_FAILED(rc)){
-            char error[64]={};snprintf(error,sizeof(error),"Archive failed: 0x%08X",unsigned(rc));
+            char error[64]={};snprintf(error,sizeof(error),"Software removal failed: 0x%08X",unsigned(rc));
+            RefreshStorageSoftware();
             g_MenuApplication->DisplayDialog("Storage",error,{"OK"},true);return;
         }
         MarkListDirty();RefreshStorageSoftware();
-        g_MenuApplication->ShowNotification("Software archived. Save data was not selected for deletion.");
+        const auto internal_delta=FreedStorageBytes(before_internal,internal_free),sd_delta=FreedStorageBytes(before_sd,free_bytes);
+        std::string result=title.name+"\nSoftware removal succeeded. Save data was not selected for deletion.";
+        if(title.location&1u)result+="\nSystem free-space increase: "+FormatStorageBytes(internal_delta);
+        if(title.location&2u)result+="\nmicroSD free-space increase: "+FormatStorageBytes(sd_delta);
+        result+="\nMeasured immediately after removal. Press Y if capacity has not updated.";
+        g_MenuApplication->DisplayDialog("Software archived",result,{"OK"},true);
     }
     void GlassShell::StorageInput(u64 down){
         if(down&HidNpadButton_Y){RefreshStorageSoftware();return;}
@@ -2889,7 +2910,8 @@ namespace ul::menu::ui {
         Button(r,1240,165,570,76,"Y  Refresh",false,[this](){RefreshStorageSoftware();});
         const s64 total=storage_sd?total_bytes:internal_total,free=storage_sd?free_bytes:internal_free;
         Surface(r,100,265,1720,150,28,{42,61,88,210});
-        Label(r,StorageSummary(total,free),140,285,39,1580);
+        Label(r,StorageSummary(total,free),140,275,37,1580);
+        if(total>0&&free>=0&&free<=total)Label(r,ul::glassnx::FormatStorageBytes(total-free)+" used",140,322,27,1580);
         FillShape(r,{72,85,108,255},140,360,1640,16,8);
         if(total>0&&free>=0&&free<=total){
             const int used=static_cast<int>(1640.0*double(total-free)/double(total));
@@ -2908,9 +2930,9 @@ namespace ul::menu::ui {
             Label(r,ul::glassnx::FormatStorageBytes(ul::glassnx::DriveBytes(title,storage_sd)),1230,y+22,37,560);
             hits.push_back({100,y,1720,80,[this,idx](){storage_focus=idx;}});
         }
-        const bool allowed=!Conservative()&&storage_focus>=0&&storage_focus<static_cast<int>(storage_titles.size())&&storage_titles[storage_focus].named&&ul::glassnx::CanArchiveStorage(storage_titles[storage_focus].location,storage_sd);
-        if(allowed)Button(r,1300,950,510,80,"A  Archive selected",false,[this](){ArchiveStorageSoftware();});
-        else Label(r,"Archive unavailable",1555,975,30,500,true);
+        const bool allowed=!Conservative()&&storage_focus>=0&&storage_focus<static_cast<int>(storage_titles.size())&&ul::glassnx::CanRemoveSoftware(storage_titles[storage_focus],storage_sd);
+        if(allowed)Button(r,1300,950,510,80,"A  Remove software",false,[this](){ArchiveStorageSoftware();});
+        else Label(r,"Removal unavailable",1555,975,30,500,true);
         Button(r,100,950,275,80,"L  Previous",false,[this](){StorageInput(HidNpadButton_L);});
         Button(r,395,950,275,80,"R  Next",false,[this](){StorageInput(HidNpadButton_R);});
         Label(r,"ZL/ZR: Drive",700,980,29,540);

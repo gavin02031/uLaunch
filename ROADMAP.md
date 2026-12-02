@@ -54,3 +54,5 @@ shipped transfer model until those requirements are tested on hardware.
 
 ## Storage hardware regression follow-up
 Registered-font fallback prevents missing label textures across GlassShell. Storage lists now show per-drive occupied software size (application + patches + add-ons), largest first, with explicit unknown-size states. Unidentified titles cannot be archived. The occupied-size record is decoded from the documented Switchbrew layout with bounds/overflow checks; real firmware 23.x data and rendering still require console validation. Archive continues to affect all installed locations and preserves save data.
+
+Storage removal now confirms per-drive sizes before archiving and rechecks running applications, storage locations and occupied sizes before invoking NS. Unknown or zero-size selections cannot be removed. The result shows observed free-space change, not a promise that reported occupied bytes exactly equal reclaimed bytes. This intentionally uses DeleteApplicationEntity (archive) rather than the less-documented complete-record removal operation, to retain the HOME icon and avoid save-data operations.

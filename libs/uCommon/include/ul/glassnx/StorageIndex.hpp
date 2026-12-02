@@ -65,7 +65,13 @@ namespace ul::glassnx {
             if(items[i].id==previous)return static_cast<int>(i);
         return std::clamp(fallback,0,std::max(0,static_cast<int>(items.size())-1));
     }
+    inline std::int64_t FreedStorageBytes(std::int64_t before,std::int64_t after){
+        return before<0||after<before?-1:after-before;
+    }
     inline bool CanArchiveStorage(unsigned location,bool sd){
         return (location&(sd?2u:1u))!=0&&(location&~3u)==0;
+    }
+    inline bool CanRemoveSoftware(const StorageSoftware &item,bool sd){
+        return item.named&&!item.name.empty()&&CanArchiveStorage(item.location,sd)&&DriveBytes(item,sd)>0;
     }
 }

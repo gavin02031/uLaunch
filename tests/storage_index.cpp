@@ -29,6 +29,16 @@ int main(){
     all[0].sd_bytes=10; // first sorted A, id 2
     for(auto &item:all)if(item.id==4)item.sd_bytes=20;
     sd=FilterStorage(all,true);assert(sd[0].id==4&&sd[1].id==2);
+    assert(FreedStorageBytes(10,100)==90);
+    assert(FreedStorageBytes(10,10)==0);
+    assert(FreedStorageBytes(-1,100)==-1);
+    assert(FreedStorageBytes(100,10)==-1);
+    StorageSoftware removable{42,"Game",3,100,200,true};
+    assert(CanRemoveSoftware(removable,true)&&CanRemoveSoftware(removable,false));
+    removable.named=false;assert(!CanRemoveSoftware(removable,true));removable.named=true;
+    removable.sd_bytes=-1;assert(!CanRemoveSoftware(removable,true)&&CanRemoveSoftware(removable,false));
+    removable.sd_bytes=0;assert(!CanRemoveSoftware(removable,true));
+    removable.location=5;assert(!CanRemoveSoftware(removable,false));
     for(unsigned location=0;location<16;++location){
         assert(CanArchiveStorage(location,false)==(location==1||location==3));
         assert(CanArchiveStorage(location,true)==(location==2||location==3));
