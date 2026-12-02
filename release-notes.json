@@ -214,7 +214,8 @@
       "Core streams bounded NRO assets into cache during boot. Incomplete homebrew metadata no longer triggers a HOME assertion. Removed an unused per-title startup diagnostic pass.",
       "Separate ad-domain and scripted popup controls apply on the next launch. QuickJS handles partial UTF-8 writes and copied URL query parameters used by web applications.",
       "Gaming activity now includes a profile trophy cabinet built from the local Odyssey goal journal. It shows completion, observed unlock dates, best distinct-moon count, and levels earned from verified goals.",
-      "Homebrew ZR runs a cancellable local update scan on the Store worker, shows update badges, and filters to known newer versions without installing anything."
+      "Homebrew ZR runs a cancellable local update scan on the Store worker, shows update badges, and filters to known newer versions without installing anything.",
+      "Isolate pending file links by browser tab and defer individual tab closure safely; restore the remaining tab's document and focus."
     ],
     "limitations": "Development build. Device acceptance is pending, including startup error 2128-0100, tab memory pressure, wake, and applet return on Switch Lite. Downloads require a direct HTTPS link, independent size and digest, and an active HOME transfer session. Browser cookies stay in Browser. Update scanning covers only the active catalog's conventional NRO paths; a background transfer service remains open."
   }

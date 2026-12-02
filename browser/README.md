@@ -54,3 +54,6 @@ blank tab. Use X to enter its address. The same tab control switches back.
 Each tab retains its own live document, navigation history and scroll
 position. Both share the browser process and close together with Plus.
 The two-tab cap bounds window count. Heavy pages can still exhaust memory.
+
+### Tab isolation
+Pending file links now belong to the tab that requested them. Minus reviews the active tab's link only. The toolbar close button closes one tab when two are open; Plus still exits Browser. Returning to the remaining tab restores its document and focus. Hardware testing is required.

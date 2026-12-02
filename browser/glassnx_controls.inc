@@ -1,22 +1,22 @@
 /* Switch framebuffer controls. Compiled into the independent GPLv2 browser. */
-static char glassnx_pending_url[500];
+/* Pending file links belong to the window that requested them. */
 
 static void glassnx_stage_link(struct gui_window *gw)
 {
-    if (!glassnx_pending_url[0]) {
+    if (!gw->glassnx_pending_url[0]) {
         fbtk_set_text(gw->status, "Open an HTTPS file link first");
         return;
     }
     SwkbdConfig keyboard;
-    char reviewed[sizeof(glassnx_pending_url)] = {0};
+    char reviewed[sizeof(gw->glassnx_pending_url)] = {0};
     if (R_FAILED(swkbdCreate(&keyboard, 0))) return;
     swkbdConfigMakePresetDefault(&keyboard);
     swkbdConfigSetGuideText(&keyboard, "Save this link on SD for HOME Downloads?");
     swkbdConfigSetOkButtonText(&keyboard, "Save link");
-    swkbdConfigSetInitialText(&keyboard, glassnx_pending_url);
+    swkbdConfigSetInitialText(&keyboard, gw->glassnx_pending_url);
     Result rc = swkbdShow(&keyboard, reviewed, sizeof(reviewed));
     swkbdClose(&keyboard);
-    if (R_FAILED(rc) || strcmp(reviewed, glassnx_pending_url) != 0) return;
+    if (R_FAILED(rc) || strcmp(reviewed, gw->glassnx_pending_url) != 0) return;
 
     mkdir("sdmc:/glassnx", 0777);
     mkdir("sdmc:/glassnx/store", 0777);
@@ -30,7 +30,7 @@ static void glassnx_stage_link(struct gui_window *gw)
     bool saved = write(fd, reviewed, length) == (ssize_t)length;
     if (close(fd) != 0) saved = false;
     if (!saved) remove(path);
-    if (saved) glassnx_pending_url[0] = 0;
+    if (saved) gw->glassnx_pending_url[0] = 0;
     fbtk_set_text(gw->status, saved ? "Link saved. Open Store > Browser > Download link in HOME." : "SD write failed");
 }
 

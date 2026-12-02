@@ -118,13 +118,14 @@ replace(gui, "static uint64_t fb_kbd_armed_time;", """#include <fcntl.h>
 static int fb_url_enter(void *pw, char *text);
 """ + controls + "\nstatic uint64_t fb_kbd_armed_time;")
 replace(gui, "/* not media; returning NULL aborts the fetch */", """#ifdef __SWITCH__
-        if (url_s && strncmp(url_s, "https://", 8) == 0 &&
-            strlen(url_s) < sizeof(glassnx_pending_url)) {
-            strcpy(glassnx_pending_url, url_s);
-            if (parent && parent->status)
-                fbtk_set_text(parent->status, "Press Minus to review this download link");
-        } else {
-            glassnx_pending_url[0] = 0;
+        if (parent) {
+            parent->glassnx_pending_url[0] = 0;
+            if (url_s && strncmp(url_s, "https://", 8) == 0 &&
+                strlen(url_s) < sizeof(parent->glassnx_pending_url)) {
+                strcpy(parent->glassnx_pending_url, url_s);
+                if (parent->status)
+                    fbtk_set_text(parent->status, "Press Minus to review this download link");
+            }
         }
 #endif""")
 replace(gui, "case NSFB_KEY_DELETE:", """#ifdef __SWITCH__
@@ -137,8 +138,8 @@ replace("libnsfb/src/surface/sdl2.c", "case SDL_CONTROLLER_BUTTON_START:",
         "case SDL_CONTROLLER_BUTTON_BACK: code = NSFB_KEY_F6; break;\n        case SDL_CONTROLLER_BUTTON_START:")
 
 # Two resident NetSurf windows keep independent documents, JS heaps and history.
-replace(gui, "static char glassnx_pending_url[500];",
-        "static void glassnx_tabs(struct gui_window *gw);\nstatic char glassnx_pending_url[500];")
+replace(gui, "/* Pending file links belong to the window that requested them. */",
+        "static void glassnx_tabs(struct gui_window *gw);")
 replace(gui, "case NSFB_KEY_F6: glassnx_stage_link(gw); break;",
         "case NSFB_KEY_F6: glassnx_stage_link(gw); break;\n        case NSFB_KEY_F7: glassnx_tabs(gw); break;")
 replace("libnsfb/src/surface/sdl2.c", "case SDL_CONTROLLER_BUTTON_BACK:",
@@ -211,7 +212,7 @@ replace(gui, '#define NSFB_TOOLBAR_DEFAULT_LAYOUT "blfsrukmjtc"', """#ifdef __SW
 #define NSFB_TOOLBAR_DEFAULT_LAYOUT "blfsrukmjtc"
 #endif""")
 replace("netsurf/frontends/framebuffer/gui.h", "struct fbtk_widget_s *bookmark;",
-        "struct fbtk_widget_s *bookmark, *bookmarks, *tabs;")
+        "struct fbtk_widget_s *bookmark, *bookmarks, *tabs;\n    char glassnx_pending_url[500];")
 replace(gui, "static uint64_t fb_kbd_armed_time;", """static int glassnx_tab_click(fbtk_widget_t *widget, fbtk_callback_info *cbi)
 {
     if (cbi->event->type == NSFB_EVENT_KEY_UP) glassnx_tabs(cbi->context);
@@ -279,3 +280,59 @@ replace(runtime, params_getall + "has: function (k) { return this.get(k) !== nul
         k = toStr(k);
         return v === undefined ? this.get(k) !== null : this.getAll(k).indexOf(toStr(v)) >= 0;
     },""")
+
+# Closing the active tab is deferred to avoid freeing an event's widget in its callback.
+replace(gui, "/* close browser window icon click routine */", """#ifdef __SWITCH__
+static void glassnx_close_tab(void *pw)
+{
+    struct gui_window *owner = window_list;
+    while (owner && owner != pw) owner = owner->next;
+    if (!owner || fb_complete) return;
+    if (!owner->next && !owner->prev) {
+        fb_complete = true;
+        return;
+    }
+    browser_window_destroy(owner->bw);
+}
+#endif
+/* close browser window icon click routine */""")
+replace(gui, """static int
+fb_close_click(fbtk_widget_t *widget, fbtk_callback_info *cbi)
+{
+\tif (cbi->event->type != NSFB_EVENT_KEY_UP)
+\t\treturn 0;
+
+\tfb_complete = true;""", """static int
+fb_close_click(fbtk_widget_t *widget, fbtk_callback_info *cbi)
+{
+    if (cbi->event->type != NSFB_EVENT_KEY_UP)
+        return 0;
+#ifdef __SWITCH__
+    if (window_list && window_list->next) {
+        framebuffer_schedule(0, glassnx_close_tab, window_list);
+        return 0;
+    }
+#endif
+    fb_complete = true;""")
+replace(gui, """gui_window_destroy(struct gui_window *gw)
+{
+\tgui_window_remove_from_window_list(gw);
+
+\tfbtk_destroy_widget(gw->window);
+
+\tfree(gw);""", """gui_window_destroy(struct gui_window *gw)
+{
+#ifdef __SWITCH__
+    bool was_active = gw == window_list;
+    framebuffer_schedule(-1, glassnx_close_tab, gw);
+#endif
+    gui_window_remove_from_window_list(gw);
+    fbtk_destroy_widget(gw->window);
+    free(gw);
+#ifdef __SWITCH__
+    if (was_active && window_list && !fb_complete) {
+        fbtk_set_mapping(window_list->window, true);
+        fbtk_set_focus(window_list->browser);
+        if (window_list->tabs) fbtk_set_text(window_list->tabs, "Tab 1");
+    }
+#endif""")
