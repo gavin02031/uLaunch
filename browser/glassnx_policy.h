@@ -5,12 +5,18 @@
 #include <stddef.h>
 #include <string.h>
 #include <strings.h>
+/* DNS absolute names may carry a terminal root dot. */
+static inline size_t glassnx_host_length(const char *host)
+{
+    size_t n = strlen(host);
+    return n && host[n-1] == '.' ? n-1 : n;
+}
 static inline bool glassnx_domain_match(const char *host, const char *domain)
 {
     if (!host || !domain) return false;
-    size_t h = strlen(host), d = strlen(domain);
+    size_t h = glassnx_host_length(host), d = glassnx_host_length(domain);
     if (!d || h < d) return false;
-    return strcasecmp(host + h - d, domain) == 0 &&
+    return strncasecmp(host + h - d, domain, d) == 0 &&
         (h == d || host[h-d-1] == '.');
 }
 static inline bool glassnx_block_host(const char *host)
@@ -27,7 +33,9 @@ static inline bool glassnx_redirect_allowed(const char *from, const char *to,
                                             bool from_https, bool to_https)
 {
     if (!from || !to) return false;
-    return (!from_https || to_https) && strcasecmp(from,to) == 0 &&
+    size_t f = glassnx_host_length(from), t = glassnx_host_length(to);
+    return f != 0 && f == t && (!from_https || to_https) &&
+           strncasecmp(from,to,f) == 0 &&
            !glassnx_block_host(to);
 }
 #endif
