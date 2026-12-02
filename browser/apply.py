@@ -111,6 +111,7 @@ replace("tools-switch/package.sh",
         '--create "NetSurf" "NetSurf Switch port" "3.12"',
         '--create "GlassNX Browser" "NetSurf Switch contributors" "0.46"')
 
+shutil.copyfile(here / "glassnx_address.h", root / "netsurf/frontends/framebuffer/glassnx_address.h")
 gui = "netsurf/frontends/framebuffer/gui.c"
 controls = (here / "glassnx_controls.inc").read_text()
 replace(gui, "static uint64_t fb_kbd_armed_time;", """#include <fcntl.h>

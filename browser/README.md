@@ -57,3 +57,12 @@ The two-tab cap bounds window count. Heavy pages can still exhaust memory.
 
 ### Tab isolation
 Pending file links now belong to the tab that requested them. Minus reviews the active tab's link only. The toolbar close button closes one tab when two are open; Plus still exits Browser. Returning to the remaining tab restores its document and focus. Hardware testing is required.
+
+### Address and search
+Press X to enter an HTTPS address, or replace the current address with
+`? search words` to explicitly search DuckDuckGo Lite. Search text is encoded
+as a URL; ordinary addresses are never automatically sent to a search engine.
+Leading and trailing spaces are removed, and invalid or oversized inputs are
+rejected. Existing redirect and content filters still apply; Strict mode may
+block links that redirect across hosts. Search service and keyboard behavior
+need device testing.

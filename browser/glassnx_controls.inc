@@ -1,4 +1,5 @@
 /* Switch framebuffer controls. Compiled into the independent GPLv2 browser. */
+#include "glassnx_address.h"
 /* Pending file links belong to the window that requested them. */
 
 static void glassnx_stage_link(struct gui_window *gw)
@@ -40,7 +41,7 @@ static void glassnx_address(struct gui_window *gw)
     char address[500] = {0};
     if (R_FAILED(swkbdCreate(&keyboard, 0))) return;
     swkbdConfigMakePresetDefault(&keyboard);
-    swkbdConfigSetGuideText(&keyboard, "Enter HTTPS website");
+    swkbdConfigSetGuideText(&keyboard, "HTTPS website or ? search words");
     nsurl *current;
     if (browser_window_get_url(gw->bw, true, &current) == NSERROR_OK) {
         swkbdConfigSetInitialText(&keyboard, nsurl_access(current));
@@ -49,10 +50,9 @@ static void glassnx_address(struct gui_window *gw)
     Result rc = swkbdShow(&keyboard, address, sizeof(address));
     swkbdClose(&keyboard);
     if (R_FAILED(rc) || !address[0]) return;
-    char url[sizeof(address) + 8];
-    snprintf(url, sizeof(url), "%s%s", strstr(address, "://") ? "" : "https://", address);
-    if (strncmp(url, "https://", 8) != 0) {
-        fbtk_set_text(gw->status, "Enter an HTTPS address");
+    char url[sizeof(address)];
+    if (!glassnx_address_url(address, url, sizeof(url))) {
+        fbtk_set_text(gw->status, "Invalid or too long. Enter HTTPS address or ? search words.");
         return;
     }
     fb_url_enter(gw->bw, url);
