@@ -47,3 +47,10 @@ at a time. Discard it from the same screen. Transfers use the Store staging,
 storage checks, FAT32 splitting, and verification. Sign-in cookies are not
 shared across processes. Browser X opens the address keyboard, Y reloads
 when the page has focus.
+
+### Resident tabs
+Tap Tab 1 or click the right stick with the page focused to open a second
+blank tab. Use X to enter its address. The same tab control switches back.
+Each tab retains its own live document, navigation history and scroll
+position. Both share the browser process and close together with Plus.
+The two-tab cap bounds window count. Heavy pages can still exhaust memory.

@@ -133,3 +133,118 @@ replace(gui, "case NSFB_KEY_DELETE:", """#ifdef __SWITCH__
         case NSFB_KEY_DELETE:""")
 replace("libnsfb/src/surface/sdl2.c", "case SDL_CONTROLLER_BUTTON_START:",
         "case SDL_CONTROLLER_BUTTON_BACK: code = NSFB_KEY_F6; break;\n        case SDL_CONTROLLER_BUTTON_START:")
+
+# Two resident NetSurf windows keep independent documents, JS heaps and history.
+replace(gui, "static char glassnx_pending_url[500];",
+        "static void glassnx_tabs(struct gui_window *gw);\nstatic char glassnx_pending_url[500];")
+replace(gui, "case NSFB_KEY_F6: glassnx_stage_link(gw); break;",
+        "case NSFB_KEY_F6: glassnx_stage_link(gw); break;\n        case NSFB_KEY_F7: glassnx_tabs(gw); break;")
+replace("libnsfb/src/surface/sdl2.c", "case SDL_CONTROLLER_BUTTON_BACK:",
+        "case SDL_CONTROLLER_BUTTON_RIGHTSTICK: code = NSFB_KEY_F7; break;\n        case SDL_CONTROLLER_BUTTON_BACK:")
+replace(gui, "gw = calloc(1, sizeof(struct gui_window));", """#ifdef __SWITCH__
+    if (window_list && window_list->next) return NULL;
+#endif
+    gw = calloc(1, sizeof(struct gui_window));""")
+replace(gui, "/* map and request redraw of gui window */", """#ifdef __SWITCH__
+    if (window_list) fbtk_set_mapping(window_list->window, false);
+#endif
+    /* map and request redraw of gui window */""")
+replace(gui, "static struct gui_window *\ngui_window_create", """#ifdef __SWITCH__
+static void glassnx_tabs(struct gui_window *gw)
+{
+    if (!window_list || gw != window_list) return;
+    struct gui_window *next = gw->next;
+    if (!next) {
+        nsurl *url;
+        if (nsurl_create("about:blank", &url) != NSERROR_OK) return;
+        nserror rc = browser_window_create(BW_CREATE_HISTORY | BW_CREATE_TAB,
+                url, NULL, gw->bw, NULL);
+        nsurl_unref(url);
+        if (rc != NSERROR_OK) {
+            fbtk_set_text(gw->status, "Could not open second tab");
+        } else {
+            fbtk_set_text(window_list->status, "Second tab. X: address   R stick: switch tab");
+        }
+        return;
+    }
+    fbtk_set_mapping(gw->window, false);
+    gui_window_remove_from_window_list(next);
+    gui_window_add_to_window_list(next);
+    fbtk_set_mapping(next->window, true);
+    fbtk_set_focus(next->browser);
+}
+#endif
+
+static struct gui_window *
+gui_window_create""")
+replace(gui, "framebuffer_run();\n\n\t\tbrowser_window_destroy(bw);",
+        """framebuffer_run();
+        while (window_list) browser_window_destroy(window_list->bw);""")
+# Media navigation is scheduled by the download handler. Preserve its owner
+# if the user switches tabs before the callback is dispatched.
+replace(gui, "static void fb_media_page_cb(void *pw)", """struct glassnx_media_page {
+    struct gui_window *owner;
+    char *page;
+};
+static void fb_media_page_cb(void *pw)""")
+replace(gui, "char *page = pw;", "struct glassnx_media_page *request = pw;\n    char *page = request->page;")
+replace(gui, "if (page != NULL && window_list != NULL &&", """struct gui_window *owner = window_list;
+    while (owner && owner != request->owner) owner = owner->next;
+    if (page != NULL && owner != NULL &&""")
+replace(gui, "browser_window_navigate(window_list->bw, url, NULL,", "browser_window_navigate(owner->bw, url, NULL,")
+replace(gui, "\tfree(page);\n}\n#endif", "\tfree(page);\n    free(request);\n}\n#endif")
+replace(gui, """framebuffer_schedule(0, fb_media_page_cb,
+			fb_media_page_url(url_s, is_audio));""", """struct glassnx_media_page *request = malloc(sizeof(*request));
+    if (request) {
+        request->owner = parent ? parent : window_list;
+        request->page = fb_media_page_url(url_s, is_audio);
+        if (framebuffer_schedule(0, fb_media_page_cb, request) != NSERROR_OK) {
+            free(request->page);
+            free(request);
+        }
+    }""")
+replace(gui, '#define NSFB_TOOLBAR_DEFAULT_LAYOUT "blfsrukmjtc"', """#ifdef __SWITCH__
+#define NSFB_TOOLBAR_DEFAULT_LAYOUT "blfsrunkmjtc"
+#else
+#define NSFB_TOOLBAR_DEFAULT_LAYOUT "blfsrukmjtc"
+#endif""")
+replace("netsurf/frontends/framebuffer/gui.h", "struct fbtk_widget_s *bookmark;",
+        "struct fbtk_widget_s *bookmark, *bookmarks, *tabs;")
+replace(gui, "static uint64_t fb_kbd_armed_time;", """static int glassnx_tab_click(fbtk_widget_t *widget, fbtk_callback_info *cbi)
+{
+    if (cbi->event->type == NSFB_EVENT_KEY_UP) glassnx_tabs(cbi->context);
+    return 0;
+}
+static uint64_t fb_kbd_armed_time;""")
+replace(gui, """case 'k': /* bookmark this page */
+			widget = fbtk_create_text_button""", """#ifdef __SWITCH__
+        case 'n':
+            widget = fbtk_create_text_button(toolbar,
+                    xdir == 1 ? xpos : xpos - FB_BKM_BUTTON_WIDTH,
+                    padding, FB_BKM_BUTTON_WIDTH, -padding, frame_col,
+                    FB_COLOUR_BLACK, glassnx_tab_click, gw);
+            gw->tabs = widget;
+            fbtk_set_text(widget, window_list ? "Tab 2" : "Tab 1");
+            break;
+#endif
+		case 'k': /* bookmark this page */
+			widget = fbtk_create_text_button""")
+replace(gui, 'fbtk_set_text(widget, "Bkmks");', 'gw->bookmarks = widget;\n            fbtk_set_text(widget, "Bkmks");')
+replace(gui, """case 'k': /* bookmark this page */
+		case 'm': /* show bookmarks */
+			/* not tracked for resize; skip their width */
+			widget = NULL;
+			x = y = h = 0;
+			w = FB_BKM_BUTTON_WIDTH;
+			xpos += xdir * (w + padding);
+			itmtype += xdir;
+			continue;""", """case 'n':
+        case 'k':
+        case 'm':
+            widget = *itmtype == 'n' ? gw->tabs :
+                     *itmtype == 'k' ? gw->bookmark : gw->bookmarks;
+            x = xdir == 1 ? xpos : xpos - FB_BKM_BUTTON_WIDTH;
+            y = padding;
+            w = FB_BKM_BUTTON_WIDTH;
+            h = -padding;
+            break;""")
