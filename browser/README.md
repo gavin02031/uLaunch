@@ -29,3 +29,16 @@ The Store Browser now opens the independent NRO when it is installed at the path
 
 ## v0.46 development
 Store > Browser > ZR selects Strict or Balanced. Strict permits same-host redirects; Balanced also permits redirects to other HTTPS hosts. Both retain the hostname ad filter and scripted window.open block, and reject HTTPS downgrades. The setting is read on the next browser launch; update the independent NRO as well as HOME. No browser download interception yet.
+
+### Site redirect preferences
+Select a bookmark, press ZR, then choose its hostname to set Strict,
+Balanced, or Use default. Rules apply to redirects originating on that
+exact host, including requests made during navigation. Subdomains use
+their own policy. If two slots contain rules for the same host the first
+matching slot wins. Changing a slot to another host makes its old rule
+inactive. The browser reads preferences on its next launch.
+
+The experimental browser artifact includes GlassNX-Browser-SD.zip.
+Verify SHA256SUMS beside the source archive and ZIP, then extract the
+ZIP at the SD root with the Switch powered off. Back up an existing NRO
+before replacing it. HOME and Manager can be updated independently.

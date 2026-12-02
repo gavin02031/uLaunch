@@ -2424,7 +2424,19 @@ namespace ul::menu::ui {
     }
     void GlassShell::BrowserPrivacy(){
         if(store_job||Conservative())return;
-        const int choice=g_MenuApplication->DisplayDialog("Browser protection","Strict blocks cross-domain HTTP redirects. Balanced permits HTTPS redirects between sites. Both keep ad-domain and scripted-popup blocking enabled; HTTPS downgrades remain blocked.",{"Strict","Balanced","Cancel"},true);
+        const auto &bookmark=browser_bookmarks[browser_focus];
+        const auto host=ul::glassnx::BrowserHost(bookmark);
+        std::vector<std::string> scopes={"All sites"};
+        if(!host.empty())scopes.push_back(host);
+        scopes.push_back("Cancel");
+        const int scope=g_MenuApplication->DisplayDialog("Browser protection","Choose the default or a redirect rule for the selected bookmark host.",scopes,true);
+        if(scope==1&&!host.empty()){
+            const int mode=g_MenuApplication->DisplayDialog(host,"Strict keeps redirects on this host. Balanced allows redirects to other HTTPS hosts.",{"Strict","Balanced","Use default","Cancel"},true);
+            if(mode>=0&&mode<3)store_status=store::SaveBrowserSite(browser_focus,bookmark,mode)?"Site rule saved for next launch":"Could not save site rule";
+            return;
+        }
+        if(scope!=0)return;
+        const int choice=g_MenuApplication->DisplayDialog("Default protection","Strict keeps redirects on the same host. Balanced also permits redirects to other HTTPS hosts.",{"Strict","Balanced","Cancel"},true);
         if(choice!=0&&choice!=1)return;
         if(!store::SaveBrowserStrict(choice==0)){store_status="Could not save browser protection";return;}
         browser_strict=choice==0;store_status="Browser protection saved for next launch";

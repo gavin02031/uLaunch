@@ -3,6 +3,7 @@
 #define GLASSNX_BROWSER_POLICY_H
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 #include <strings.h>
 /* DNS absolute names may carry a terminal root dot. */
@@ -42,6 +43,29 @@ static inline bool glassnx_redirect_allowed(const char *from,const char *to,
                                             bool from_https,bool to_https)
 {
     return glassnx_redirect_allowed_mode(from,to,from_https,to_https,true);
+}
+/* Four fixed records, each tied to the exact host selected in HOME. */
+#define GLASSNX_SITE_SLOTS 4
+#define GLASSNX_SITE_BYTES 512
+static inline bool glassnx_site_bookmarked(const char *record, const char *url)
+{
+    if (strncmp(url, "https://", 8) != 0) return false;
+    const char *host = url + 8;
+    size_t length = strcspn(host, "/?");
+    const char *space = strchr(record, ' ');
+    return length && space && (size_t)(space-record) == length &&
+        strncasecmp(record, host, length) == 0;
+}
+static inline int glassnx_site_mode(const char *record, const char *host)
+{
+    if (!record || !host) return -1;
+    const char *space = strchr(record, ' ');
+    size_t length = glassnx_host_length(host);
+    if (!space || !length || (size_t)(space - record) != length ||
+        strncasecmp(record, host, length) != 0) return -1;
+    if (strcmp(space + 1, "strict") == 0) return 1;
+    if (strcmp(space + 1, "balanced") == 0) return 0;
+    return -1;
 }
 static inline bool glassnx_strict_policy(const char *value)
 {

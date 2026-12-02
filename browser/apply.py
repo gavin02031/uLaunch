@@ -53,10 +53,45 @@ replace("netsurf/content/llcache.c",
             }
             strict_mode = glassnx_strict_policy(value);
         }
+        static char sites[GLASSNX_SITE_SLOTS][GLASSNX_SITE_BYTES];
+        static bool loaded;
+        if (!loaded) {
+            for (int i = 0; i < GLASSNX_SITE_SLOTS; ++i) {
+                char path[80];
+                snprintf(path, sizeof(path), "sdmc:/glassnx/store/browser-site-%d", i);
+                FILE *file = fopen(path, "rb");
+                if (!file) continue;
+                size_t count = fread(sites[i], 1, sizeof(sites[i]), file);
+                if (count == sizeof(sites[i]) || ferror(file) ||
+                    memchr(sites[i], 0, count)) sites[i][0] = 0;
+                fclose(file);
+                char bookmark[500] = {0};
+                snprintf(path, sizeof(path), "sdmc:/glassnx/store/browser-%d.txt", i);
+                file = fopen(path, "rb");
+                if (!file) {
+                    sites[i][0] = 0;
+                    continue;
+                }
+                count = fread(bookmark, 1, sizeof(bookmark), file);
+                if (count == sizeof(bookmark) || ferror(file) ||
+                    memchr(bookmark, 0, count) ||
+                    !glassnx_site_bookmarked(sites[i], bookmark)) sites[i][0] = 0;
+                fclose(file);
+            }
+            loaded = true;
+        }
+        int mode = strict_mode;
+        for (int i = 0; i < GLASSNX_SITE_SLOTS; ++i) {
+            int site = glassnx_site_mode(sites[i], lwc_string_data(src_host));
+            if (site >= 0) {
+                mode = site;
+                break;
+            }
+        }
         allowed = glassnx_redirect_allowed_mode(lwc_string_data(src_host),
                 dst_host ? lwc_string_data(dst_host) : NULL,
                 strncasecmp(nsurl_access(src_url), "https:", 6) == 0,
-                strncasecmp(nsurl_access(dst_url), "https:", 6) == 0, strict_mode != 0);
+                strncasecmp(nsurl_access(dst_url), "https:", 6) == 0, mode != 0);
     }
     if (src_host) lwc_string_unref(src_host);
     if (dst_host) lwc_string_unref(dst_host);

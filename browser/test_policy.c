@@ -1,6 +1,12 @@
 #include "glassnx_policy.h"
 #include <assert.h>
 int main(void){
+    assert(glassnx_site_bookmarked("example.org strict","https://EXAMPLE.org?x"));
+    assert(!glassnx_site_bookmarked("example.org strict","https://example.org.invalid"));
+    assert(glassnx_site_mode("example.org balanced","Example.org.")==0);
+    assert(glassnx_site_mode("example.org strict","example.org")==1);
+    assert(glassnx_site_mode("example.org balanced","sub.example.org")==-1);
+    assert(glassnx_site_mode("example.org balancedX","example.org")==-1);
     assert(glassnx_block_host("ads.doubleclick.net"));
     assert(glassnx_block_host("DOUBLECLICK.NET"));
     assert(!glassnx_block_host("notdoubleclick.net"));

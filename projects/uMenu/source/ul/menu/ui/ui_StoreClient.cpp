@@ -243,6 +243,14 @@ namespace ul::menu::store {
     bool SaveBrowserStrict(bool strict){
         return MakeRoot()&&Save(Path("browser-policy"),strict?"strict":"balanced");
     }
+    bool SaveBrowserSite(int slot,const std::string &url,int mode){
+        if(slot<0||slot>=BrowserSlots||mode<0||mode>2)return false;
+        const auto host=BrowserHost(url);
+        if(host.empty())return false;
+        const auto name="browser-site-"+std::to_string(slot);
+        const auto record=mode==2?std::string{}:host+(mode==0?" strict":" balanced");
+        return MakeRoot()&&Save(Path(name.c_str()),record);
+    }
     int ActiveSource(){
         std::string s;
         if(!Read(Path("active-source"),16,s))Read(Path("active-source.old"),16,s);

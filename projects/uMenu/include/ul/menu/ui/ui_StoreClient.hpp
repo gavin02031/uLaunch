@@ -14,6 +14,7 @@ namespace ul::menu::store {
     bool SaveBrowserHistory(const std::vector<std::string> &history);
     bool BrowserStrict();
     bool SaveBrowserStrict(bool strict);
+    bool SaveBrowserSite(int slot,const std::string &url,int mode);
     int ActiveSource();
     bool SaveActiveSource(int slot);
     std::string SourceLabel(int slot);
