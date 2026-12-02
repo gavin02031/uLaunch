@@ -2170,11 +2170,13 @@ namespace ul::menu::ui {
             }
             return true;
         }
-        std::string SoftwareName(u64 id){
+        std::string SoftwareName(u64 id,bool &named){
+            named=false;
             auto data=std::make_unique<NsApplicationControlData>();
             u64 actual=0;NacpLanguageEntry *lang=nullptr;
             if(R_SUCCEEDED(nsGetApplicationControlData(NsApplicationControlSource_Storage,id,data.get(),sizeof(*data),&actual))&&actual>=sizeof(NacpStruct)&&
                 R_SUCCEEDED(nsGetApplicationDesiredLanguage(&data->nacp,&lang))&&lang&&lang->name[0]){
+                named=true;
                 return std::string(lang->name,strnlen(lang->name,sizeof(lang->name)));
             }
             char text[32]={};snprintf(text,sizeof(text),"%016llX",static_cast<unsigned long long>(id));
@@ -2822,7 +2824,17 @@ namespace ul::menu::ui {
                 if(id<0x0100000000010000ULL||(id&0xFFFULL)!=0)continue;
                 unsigned location=0;
                 if(!SoftwareLocation(id,location)){storage_partial=true;continue;}
-                if(location&3u)storage_all_titles.push_back({id,SoftwareName(id),location});
+                if(location&3u){
+                    ul::glassnx::StorageSoftware title{id,"",location};
+                    title.name=SoftwareName(id,title.named);
+                    NsApplicationOccupiedSize occupied{};
+                    if(R_SUCCEEDED(nsCalculateApplicationOccupiedSize(id,&occupied))){
+                        const auto *raw=reinterpret_cast<const std::uint8_t*>(&occupied);
+                        if(location&1u)title.internal_bytes=ul::glassnx::DecodeOccupiedSize(raw,sizeof(occupied),NcmStorageId_BuiltInUser);
+                        if(location&2u)title.sd_bytes=ul::glassnx::DecodeOccupiedSize(raw,sizeof(occupied),NcmStorageId_SdCard);
+                    }
+                    storage_all_titles.push_back(std::move(title));
+                }
             }
             offset+=count;if(offset>=4096)storage_partial=true;
         }
@@ -2833,6 +2845,7 @@ namespace ul::menu::ui {
     void GlassShell::ArchiveStorageSoftware(){
         if(Conservative()||storage_focus<0||storage_focus>=static_cast<int>(storage_titles.size()))return;
         const auto title=storage_titles[storage_focus];
+        if(!title.named){g_MenuApplication->ShowNotification("Title name unavailable; archive blocked. Use Nintendo HOME settings.");return;}
         unsigned now=0;
         if(!SoftwareLocation(title.id,now)||now!=title.location||!ul::glassnx::CanArchiveStorage(now,storage_sd)){
             g_MenuApplication->DisplayDialog("Archive unavailable","Storage changed, or this title includes game-card/unknown content. No changes made.",{"OK"},true);
@@ -2882,7 +2895,7 @@ namespace ul::menu::ui {
             const int used=static_cast<int>(1640.0*double(total-free)/double(total));
             if(used>0)FillShape(r,AccentColor({115,163,235,255}),140,360,used,16,8);
         }
-        Label(r,std::to_string(storage_titles.size())+" installed titles"+(storage_partial?"  /  Partial scan":""),100,438,34,1120);
+        Label(r,std::to_string(storage_titles.size())+" titles  /  Largest first"+(storage_partial?"  /  Partial scan":""),100,438,30,1240);
         if(!storage_titles.empty())Label(r,"Page "+std::to_string(storage_focus/5+1)+" / "+std::to_string((storage_titles.size()+4)/5),1570,438,30,450,true);
         if(storage_titles.empty())Label(r,storage_partial?"Storage list incomplete. Press Y to retry.":"No software installed on this drive.",100,570,40,1600);
         const int start=(storage_focus/5)*5;
@@ -2890,11 +2903,12 @@ namespace ul::menu::ui {
             const auto idx=start+i;const auto &title=storage_titles[idx];const int y=495+i*90;
             FillShape(r,idx==storage_focus?AccentColor({54,84,124,255}):pu::ui::Color{29,42,61,255},100,y,1720,80,20);
             if(idx==storage_focus)OutlineShape(r,{225,239,255,235},100,y,1720,80,20);
-            Label(r,title.name,130,y+20,34,1120);
-            Label(r,(title.location&~3u)?"Restricted":(title.location&3)==3?"Both drives":storage_sd?"microSD":"System",1330,y+22,30,440);
+            Label(r,title.named?title.name:"Unknown title: "+title.name,130,y+5,37,1050);
+            Label(r,(title.location&~3u)?"Restricted":(title.location&3)==3?"Both drives":storage_sd?"microSD":"System memory",130,y+44,27,1050);
+            Label(r,ul::glassnx::FormatStorageBytes(ul::glassnx::DriveBytes(title,storage_sd)),1230,y+22,37,560);
             hits.push_back({100,y,1720,80,[this,idx](){storage_focus=idx;}});
         }
-        const bool allowed=!Conservative()&&storage_focus>=0&&storage_focus<static_cast<int>(storage_titles.size())&&ul::glassnx::CanArchiveStorage(storage_titles[storage_focus].location,storage_sd);
+        const bool allowed=!Conservative()&&storage_focus>=0&&storage_focus<static_cast<int>(storage_titles.size())&&storage_titles[storage_focus].named&&ul::glassnx::CanArchiveStorage(storage_titles[storage_focus].location,storage_sd);
         if(allowed)Button(r,1300,950,510,80,"A  Archive selected",false,[this](){ArchiveStorageSoftware();});
         else Label(r,"Archive unavailable",1555,975,30,500,true);
         Button(r,100,950,275,80,"L  Previous",false,[this](){StorageInput(HidNpadButton_L);});
@@ -3170,6 +3184,12 @@ namespace ul::menu::ui {
     }
     void GlassShell::Label(Renderer &r,const std::string &s,int x,int y,int size,int maxw,bool center,bool dark) {
         if(s.empty())return;
+        // Plutonium registers only these sizes (default + main.cpp extras).
+        // Snap requests down rather than rendering a missing font texture.
+        constexpr int registered[]={27,30,37,45,64,112,220};
+        int actual=registered[0];
+        for(int candidate:registered)if(candidate<=size)actual=candidate;
+        size=actual;
         const auto key=std::to_string(size)+"/"+std::to_string(maxw)+(dark?"/dark/":"/light/")+s;
         auto it=texts.find(key);
         if(it==texts.end()) {

@@ -11,6 +11,24 @@ int main(){
     assert(StorageSelection(internal,1,0)==2);
     assert(StorageSelection(sd,1,9)==1);
     assert(StorageSelection({},1,9)==0);
+    std::uint8_t raw[0x80]{};
+    raw[0]=4;raw[8]=5;raw[16]=10;raw[24]=20;
+    raw[32]=5;raw[40]=1;raw[41]=1;
+    assert(DecodeOccupiedSize(raw,sizeof(raw),4)==35);
+    assert(DecodeOccupiedSize(raw,sizeof(raw),5)==257);
+    assert(DecodeOccupiedSize(raw,127,4)==-1);
+    assert(DecodeOccupiedSize(nullptr,sizeof(raw),4)==-1);
+    raw[64]=4;assert(DecodeOccupiedSize(raw,sizeof(raw),4)==-1);raw[64]=0;
+    raw[15]=128;assert(DecodeOccupiedSize(raw,sizeof(raw),4)==-1);raw[15]=0;
+    raw[0]=0;assert(DecodeOccupiedSize(raw,sizeof(raw),4)==-1);raw[0]=4;
+    raw[8]=255;for(int i=9;i<15;++i)raw[i]=255;raw[15]=127;
+    assert(DecodeOccupiedSize(raw,sizeof(raw),4)==-1);
+    assert(FormatStorageBytes(-1)=="Size unavailable");
+    assert(FormatStorageBytes(0)=="0 B");
+    assert(FormatStorageBytes(1073741824)=="1.00 GiB");
+    all[0].sd_bytes=10; // first sorted A, id 2
+    for(auto &item:all)if(item.id==4)item.sd_bytes=20;
+    sd=FilterStorage(all,true);assert(sd[0].id==4&&sd[1].id==2);
     for(unsigned location=0;location<16;++location){
         assert(CanArchiveStorage(location,false)==(location==1||location==3));
         assert(CanArchiveStorage(location,true)==(location==2||location==3));

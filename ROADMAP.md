@@ -51,3 +51,6 @@ process needs single-owner queue arbitration with HOME, sleep and SD
 lifecycle handling, and measured network and memory budgets alongside a
 running game. The foreground queue and verified resume markers remain the
 shipped transfer model until those requirements are tested on hardware.
+
+## Storage hardware regression follow-up
+Registered-font fallback prevents missing label textures across GlassShell. Storage lists now show per-drive occupied software size (application + patches + add-ons), largest first, with explicit unknown-size states. Unidentified titles cannot be archived. The occupied-size record is decoded from the documented Switchbrew layout with bounds/overflow checks; real firmware 23.x data and rendering still require console validation. Archive continues to affect all installed locations and preserves save data.
