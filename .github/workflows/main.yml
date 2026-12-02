@@ -181,22 +181,44 @@ jobs:
         /tmp/glassnx-artwork-test
 
   publish-release:
-    # Publish only from the GlassNX branch, after both native and host checks pass.
-    if: github.repository == 'gavin02031/uLaunch' && github.ref == 'refs/heads/glassnx' && github.event_name == 'workflow_dispatch' && inputs.publish == true
+    # Explicit release request: the existing manual input or the exact milestone commit.
+    # Never publish an ordinary development push; all required jobs must pass.
+    if: github.repository == 'gavin02031/uLaunch' && github.ref == 'refs/heads/glassnx' && ((github.event_name == 'workflow_dispatch' && inputs.publish == true) || (github.event_name == 'push' && github.event.head_commit.message == 'Release GlassNX v0.45 prerelease'))
     needs: [uLaunch, material-smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     concurrency:
       group: glassnx-release
       cancel-in-progress: false
     steps:
     - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
     - uses: actions/download-artifact@v4
       with:
         pattern: GlassNX-v*
         path: release-package
         merge-multiple: true
+    # Browser source has not changed since this successful independent build.
+    - name: Retrieve verified v0.45 independent browser
+      uses: actions/download-artifact@v4
+      with:
+        name: GlassNX-Browser-experimental
+        path: release-browser
+        repository: gavin02031/uLaunch
+        run-id: 46788198838
+        github-token: ${{ github.token }}
+    - name: Verify browser provenance
+      shell: bash
+      run: |
+        set -euo pipefail
+        git diff --quiet f50f7db0acc9c34b8fe85329fb64e3b442cddc54 HEAD -- browser/ .github/workflows/browser.yml
+        cmp browser/upstream.txt release-browser/UPSTREAM.txt
+        (cd release-browser && sha256sum -c GlassNX-Browser.nro.sha256)
+        test -s release-browser/GlassNX-Browser-source.tar.gz
+        test -s release-browser/COPYING
     - name: Publish verified direct ZIP
       shell: bash
       env:
@@ -229,4 +251,8 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
         fi
         sha256sum "$package" | sed 's|release-package/||' > "$package.sha256"
-        gh release create "$tag" "$package" "$package.sha256" --verify-tag --title "$title" --notes-file release-notes.txt --prerelease
+        [[ "$tag" == "GlassNX-v0.45" ]] || { echo "This milestone browser artifact applies only to v0.45"; exit 1; }
+        gh release create "$tag" "$package" "$package.sha256" \
+          release-browser/GlassNX-Browser.nro release-browser/GlassNX-Browser.nro.sha256 \
+          release-browser/GlassNX-Browser-source.tar.gz release-browser/COPYING release-browser/UPSTREAM.txt \
+          --verify-tag --title "$title" --notes-file release-notes.txt --prerelease

@@ -23,3 +23,6 @@ validated, copy the NRO to /switch/GlassNX-Browser/GlassNX-Browser.nro and
 launch it through the normal homebrew launcher. Native HOME integration,
 configurable blocking, full redirect handling, and modern web compatibility
 are not yet complete.
+
+## GlassNX v0.45 prerelease
+The Store Browser now opens the independent NRO when it is installed at the path above; it does not fall back to Nintendo's web applet. The release workflow attaches the browser NRO, checksum, GPL license, and corresponding patched source separately from the HOME update ZIP. Existing Manager versions only install their fixed HOME allowlist and do not install the NRO. The browser is experimental and requires device testing.
