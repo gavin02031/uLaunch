@@ -9,6 +9,7 @@
 #include <switch/services/ns.h>
 #include <ul/glassnx/Surface.hpp>
 #include <ul/glassnx/ShapeRaster.hpp>
+#include <ul/glassnx/FrontendTile.hpp>
 #include <ul/glassnx/LockscreenPrefs.hpp>
 #include <ul/glassnx/ClockControl.hpp>
 #include <ul/menu/ui/ui_MenuApplication.hpp>
@@ -2033,12 +2034,13 @@ namespace ul::menu::ui {
             const bool selected=dock_focus==i;
             const float lift=quality_render&&motion&&!Conservative()?dock_lift[i]:(selected?1.f:0.f);
             const int side=68+int(22*lift),ix=x+110-side/2,iy=932-int(15*lift);
-            if(auto tile=SystemSymbol(icons[i],true))Picture(r,tile,ix,iy,side,side);
+            if(auto tile=SystemSymbol(icons[i],true))RoundedArt(r,tile,ix,iy,side,side,side/2-1);
             else {
-                Surface(r,ix,iy,side,side,20,{100,135,198,172},selected);
+                Surface(r,ix,iy,side,side,side/2-1,{100,135,198,172},selected);
                 const int glyph=side/2;
                 Glyph(r,icons[i],ix+(side-glyph)/2,iy+(side-glyph)/2,glyph);
             }
+            OutlineCircle(r,{229,242,255,static_cast<u8>(selected?220:95)},ix+side/2,iy+side/2,side/2-1);
             Label(r,names[i],x+110,1009,27,208,true);
             if(selected)FillShape(r,{230,241,255,210},x+95,1041,30,4,1);
             hits.push_back({x,928,220,116,[this,i](){ActivateDock(i);}});
@@ -3465,7 +3467,13 @@ namespace ul::menu::ui {
         (void)r;
     }
     void GlassShell::Tile(Renderer &r,u32 index,int x,int y,int w,int h,bool selected) {
-        if(selected)FillShape(r,AccentColor({150,168,229,static_cast<u8>(motion?45+40*focus_lift:85)}),x,y,w,h,32);
+        const bool utility=page==Page::Apps&&!IsGameEntry(index);
+        const bool animated=quality_render&&motion&&!Conservative();
+        const float emphasis=selected?(animated?std::clamp(focus_lift,0.f,1.f):1.f):0.f;
+        if(selected){
+            FillShape(r,AccentColor({146,168,228,static_cast<u8>(72+36*emphasis)}),x,y,w,h,32);
+            OutlineShape(r,{226,239,255,150},x,y,w,h,32);
+        }else if(!utility&&!Conservative())FillShape(r,{22,31,60,44},x,y,w,h,30);
         auto &e=entries->GetEntries().at(index);
         const char *system_glyph=nullptr;
         pu::ui::Color accent{99,125,195,255};
@@ -3481,12 +3489,9 @@ namespace ul::menu::ui {
         auto icon=e.Is<EntryType::Application>()?CustomIcon(e.app_info.app_id):pu::sdl2::TextureHandle::Ref{};
         if(!icon&&!system_glyph)icon=entries->GlassIcon(index,icon_budget);
         if(!icon && e.Is<EntryType::Application>()) icon=GetDefaultApplicationIconTexture();
-        const int base_side=std::min(w-20,h-54);
-        const int lift=selected&&quality_render&&motion&&!Conservative()?int(5*focus_lift):0;
-        const int side=base_side+lift*2;
-        const int ix=x+(w-side)/2,iy=y+5-lift;
-        const int rounding=std::max(20,side/6);
-        if(quality_render&&!Conservative())FillShape(r,{15,20,45,65},ix,iy+5,side,side,rounding);
+        const auto layout=ul::glassnx::LayoutFrontendTile(w,h,utility,emphasis);
+        const int side=layout.side,ix=x+layout.x,iy=y+layout.y,rounding=layout.radius;
+        if(animated)FillShape(r,{15,20,45,92},ix,iy+5,side,side,rounding);
         if(system_glyph){
             if(auto t=SystemSymbol(system_glyph,true))RoundedArt(r,t,ix,iy,side,side,rounding);
             else {
@@ -3499,9 +3504,14 @@ namespace ul::menu::ui {
             }
         } else if(icon)RoundedArt(r,icon,ix,iy,side,side,rounding);
         else {Card(r,ix,iy,side,side);Glyph(r,"apps",x+w/2-34,y+h/2-55,68);}
-        if(selected)OutlineShape(r,{224,236,255,225},ix-3,iy-3,side+6,side+6,rounding+3);
+        if(utility){
+            OutlineCircle(r,{231,244,255,140},ix+side/2,iy+side/2,side/2-1);
+            if(animated)OutlineCircle(r,{216,235,255,65},ix+side/2,iy+side/2,side/2-5);
+        }
+        if(selected)OutlineShape(r,{224,236,255,235},ix-3,iy-3,side+6,side+6,rounding+3);
         const auto name=DisplayName(index);
-        Label(r,name,x+w/2,y+h-35,27,w-10,true);
+        if(selected)FillShape(r,{18,29,55,115},x+9,y+layout.label_y-2,w-18,37,17);
+        Label(r,name,x+w/2,y+layout.label_y,27,layout.label_width,true);
         if(e.Is<EntryType::Application>() && Favorite(e.app_info.app_id)) {
             FillCircle(r,{50,49,98,220},x+w-30,y+30,23);
             Label(r,"★",x+w-30,y+11,27,0,true);
@@ -3977,7 +3987,7 @@ namespace ul::menu::ui {
         RoundedArt(r,GetSelectedUserIconTexture(),44,24,76,76,37);
         OutlineCircle(r,{228,238,255,135},82,62,39);
         Label(r,"GlassNX",132,25,45,380);
-        const char *contexts[]={"Your space","Game collection","Apps & utilities","Personalize","Quick controls","Activity"};
+        const char *contexts[]={"Your gaming space","Your collection","App collection","Personalize","Quick controls","Activity"};
         Label(r,safe_mode?"SAFE MODE":contexts[static_cast<int>(page)],134,76,27,395);
         hits.push_back({44,24,430,76,[this](){OpenProfileOverview();}});
         Card(r,555,25,810,78);
@@ -4076,7 +4086,7 @@ namespace ul::menu::ui {
                 Label(r,"Add games and organize your collection.",112,355,30);
                 Button(r,112,445,360,78,"Manage entries",false,legacy);
             }
-            Label(r,"Game shelf",75,600,37);
+            Label(r,"Your games",75,600,37);
             if(dock_focus>=0){Hint(r,385,599,160,"A","Open");Hint(r,555,599,190,"UP","Games");Hint(r,755,599,180,"B","Back");}
             else {Hint(r,385,599,260,"A","Game page");Hint(r,660,599,200,"DOWN","Dock");}
             Surface(r,1000,590,240,52,24,{29,32,79,62});
@@ -4098,7 +4108,7 @@ namespace ul::menu::ui {
             const auto &list=List();focus=std::clamp(focus,0,std::max(0,static_cast<int>(list.size())-1));offset=(focus/capacity)*capacity;
             const bool all_entries=games&&filter==4;
             Label(r,all_entries?"Search results":games?"Game Library":"App Library",70,125,64);
-            Label(r,all_entries?std::to_string(list.size())+" matches in this folder":games?"Your collection":"Homebrew, media and utilities",72,208,30);
+            Label(r,all_entries?std::to_string(list.size())+" matches in this folder":games?std::to_string(list.size())+" entries in this view":"Homebrew, media and utilities",72,208,30);
             IconButton(r,1410,145,435,76,"search",search.empty()?"Search":search,false,[this](){Search();});
             if(!games){IconButton(r,530,145,210,76,"apps","Store",false,[this](){OpenStore();});IconButton(r,750,145,285,76,"folder","Files",false,[this](){OpenFiles();});IconButton(r,1050,145,345,76,"volume","Music",false,[this](){OpenMusic();});}
             const char *gameTabs[]={"All Games","Favorites","Collections","Recently Played"};
@@ -4115,7 +4125,11 @@ namespace ul::menu::ui {
                 }else for(int i=0;i<4;i++)Segment(r,55,310+i*95,310,72,icons[i],gameTabs[i],filter==i,[this,i](){filter=i;focus=offset=0;});
                 Label(r,"Sort collection",75,785,27);
                 Button(r,60,835,300,75,sort_name?"A–Z":"Default order",false,[this](){sort_name=!sort_name;focus=offset=0;SavePreferences();});
-            } else Card(r,70,375,1775,580);
+            } else {
+                // Leave wallpaper visible between the independent app bubbles.
+                if(Conservative())Card(r,70,375,1775,580);
+                else Surface(r,70,375,1775,580,38,{24,33,65,48});
+            }
             if(!entries->IsInRoot())Button(r,1050,145,325,76,"Back to folder",false,[this](){Back();});
             if(list.empty()){
                 Label(r,"No matching entries",960,550,45,0,true);
@@ -4127,7 +4141,7 @@ namespace ul::menu::ui {
                 Tile(r,list[offset+i],(games?400:88)+(i%columns)*(games?290:293),(games?320:389)+(i/columns)*(games?310:280),275,games?292:270,focus==offset+i);
             }
             if(all_entries){Hint(r,70,1000,290,"Y","Clear search");Hint(r,380,1000,280,"X","Edit search");Hint(r,680,1000,220,"B","Home");Hint(r,920,1000,200,"A","Open");}
-            else {Hint(r,70,1000,240,"LR","Pages");Hint(r,320,1000,190,"Y","Filter");Hint(r,520,1000,190,"X","Search");
+            else {Hint(r,70,1000,240,"LR","Tabs");Hint(r,320,1000,190,"Y","Filter");Hint(r,520,1000,190,"X","Search");
                 if(games){Hint(r,720,1000,240,"LS","Favorite");Hint(r,980,1000,300,"A","Game page");}
                 else {Hint(r,720,1000,200,"A","Open");Hint(r,940,1000,230,"LS","Files");Hint(r,1190,1000,300,"+","Store / Music");}
             }

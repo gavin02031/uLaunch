@@ -124,6 +124,10 @@ jobs:
       run: |
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/shape_raster.cpp -o /tmp/glassnx-shape-test
         /tmp/glassnx-shape-test
+    - name: Validate responsive frontend tile geometry
+      run: |
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/frontend_tile.cpp -o /tmp/glassnx-frontend-test
+        /tmp/glassnx-frontend-test
 
     - name: Validate read-only Files browser helpers
       run: |

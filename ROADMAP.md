@@ -62,3 +62,6 @@ Manager exposes a cancel-first Nintendo HOME escape while a pending journal exis
 
 ## Advanced Storage Center — first implementation
 Per-drive occupied-size decoding now retains base application, patch and add-on byte counts. Storage Center shows known category subtotals and reconciles them against measured used capacity; the residual is explicitly unclassified (including unscanned titles, non-software data and overhead), not a claimed filesystem scan. Missing or inconsistent data is reported instead of fabricated. X opens per-title details for both drives, and the existing archive confirmation and post-removal capacity checks remain. Duplicate title records are skipped and flagged partial. Move software, file cleanup and batch removal remain separate future work. Hardware validation remains required.
+
+## Prism frontend polish
+SUMEE Lite is a visual and architectural reference, not a code/asset dependency (CC BY-NC-SA vs GPL). Original native tile geometry distinguishes round utility icons from rounded square game art, keeps focus motion within the hit area and adds a selected label backing. The dock uses circular optical symbols and Library/Apps retain separate art treatments. See docs/FRONTEND-DESIGN.md for device acceptance. Existing launch, storage and recovery logic is unchanged.
