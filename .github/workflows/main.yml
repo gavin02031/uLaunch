@@ -128,6 +128,11 @@ jobs:
       run: |
         g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/frontend_tile.cpp -o /tmp/glassnx-frontend-test
         /tmp/glassnx-frontend-test
+    - name: Validate trailer bounds and idle timing
+      run: |
+        g++ -std=c++17 -Wall -Wextra -Werror -Ilibs/uCommon/include tests/trailer.cpp -o /tmp/glassnx-trailer-test
+        /tmp/glassnx-trailer-test
+        python3 -m py_compile tools/glassnx_trailer.py
 
     - name: Validate read-only Files browser helpers
       run: |

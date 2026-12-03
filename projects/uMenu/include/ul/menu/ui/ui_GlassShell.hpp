@@ -9,6 +9,7 @@
 #include <ul/glassnx/MusicQueue.hpp>
 #include <ul/glassnx/AchievementJournal.hpp>
 #include <ul/glassnx/SmoAchievements.hpp>
+#include <ul/glassnx/Trailer.hpp>
 #include <ul/menu/ui/ui_ArtworkClient.hpp>
 #include <ul/menu/ui/ui_StoreClient.hpp>
 #include <ul/glassnx/TransferHistory.hpp>
@@ -230,6 +231,17 @@ namespace ul::menu::ui {
         void LoadHubThumbnails();
         void ReturnGamePage(int focus_index);
         void RenderGamePage(Renderer &r);
+        std::FILE *trailer_file=nullptr;
+        pu::sdl2::TextureHandle::Ref trailer_texture;
+        std::vector<unsigned char> trailer_bytes;
+        std::chrono::steady_clock::time_point trailer_idle{},trailer_next{};
+        unsigned trailer_remaining=0;
+        bool trailer_available=false,trailer_attempted=false,trailer_enabled=true;
+        std::string TrailerPath() const;
+        void ResetTrailer(bool new_visit);
+        void StopTrailer();
+        void UpdateTrailer();
+        void ToggleTrailer();
         void RenderHubScreens(Renderer &r);
         void RenderHubMilestones(Renderer &r);
         std::string HubPlaytime() const;

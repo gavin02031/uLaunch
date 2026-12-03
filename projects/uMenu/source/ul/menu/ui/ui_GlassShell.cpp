@@ -73,7 +73,7 @@ namespace ul::menu::ui {
         last_conservative=Conservative();}
 
     GlassShell::~GlassShell(){StopAudioForTransition();}
-    void GlassShell::StopAudioForTransition(){StopStoreWork();StopMusic(false);ReleasePrismSound();if(hub_mode==13){hub_mode=0;music_tracks.clear();hits.clear();touched=true;}}
+    void GlassShell::StopAudioForTransition(){StopTrailer();trailer_attempted=true;StopStoreWork();StopMusic(false);ReleasePrismSound();if(hub_mode==13){hub_mode=0;music_tracks.clear();hits.clear();touched=true;}}
     unsigned GlassShell::LaunchFlags(u64 id) const{
         const auto it=launch_prefs.find(id);return it==launch_prefs.end()?0:it->second;
     }
@@ -685,6 +685,7 @@ namespace ul::menu::ui {
         return -1;
     }
     void GlassShell::CloseHub(){
+        StopTrailer();
         if(!hub_mode)return;
         if(hub_mode==15){storage_titles.clear();storage_all_titles.clear();storage_focus=0;}
         if(hub_mode==16){StopStoreWork();store_download_art.clear();store_art_checked.clear();store_detail=false;store_cover.reset();store_product={};store_catalog={};store_visible.clear();store_updates.clear();store_updates_ready=store_updates_only=false;}
@@ -730,7 +731,7 @@ namespace ul::menu::ui {
         auto &all=entries->GetEntries();
         if(index>=all.size()||!all[index].Is<EntryType::Application>())return;
         CloseHub();hub_id=all[index].app_info.app_id;hub_mode=1;hub_focus=0;dock_focus=-1;
-        hub_stats_pending=!safe_mode;hits.clear();touched=true;
+        hub_stats_pending=!safe_mode;ResetTrailer(true);hits.clear();touched=true;
     }
     void GlassShell::TitleOptions(){
         const auto list=List();
@@ -862,7 +863,7 @@ namespace ul::menu::ui {
     void GlassShell::ReturnGamePage(int focus_index){
         // Keep this title snapshot for the overview. No re-scan on Back.
         if(hub_screen_page){hub_screen_page=0;LoadHubThumbnails();}
-        hub_mode=1;hub_focus=focus_index;hits.clear();touched=true;
+        hub_mode=1;hub_focus=focus_index;ResetTrailer(false);hits.clear();touched=true;
     }
     void GlassShell::OpenHubScreens(){
         if(Conservative()){g_MenuApplication->ShowNotification("Close the suspended game and disable Safe Mode to load screenshots");return;}
@@ -961,10 +962,78 @@ namespace ul::menu::ui {
             }
         }
     }
+    std::string GlassShell::TrailerPath() const{
+        char path[96]{};
+        snprintf(path,sizeof(path),"sdmc:/glassnx/trailers/%016llx.gnxt",static_cast<unsigned long long>(hub_id));
+        return path;
+    }
+    void GlassShell::StopTrailer(){
+        if(trailer_file){fclose(trailer_file);trailer_file=nullptr;}
+        trailer_texture.reset();std::vector<unsigned char>().swap(trailer_bytes);
+        trailer_remaining=0;
+    }
+    void GlassShell::ResetTrailer(bool new_visit){
+        StopTrailer();
+        trailer_idle=std::chrono::steady_clock::now();trailer_attempted=false;
+        if(new_visit){
+            trailer_enabled=true;trailer_available=false;
+            struct stat st{};
+            const auto path=TrailerPath();
+            if(!Conservative()&&stat(path.c_str(),&st)==0&&S_ISREG(st.st_mode)&&st.st_size>=12&&
+                static_cast<u64>(st.st_size)<=12ULL+ul::glassnx::TrailerMaxFrames*(4ULL+ul::glassnx::TrailerMaxFrameBytes))
+                trailer_available=true;
+        }
+    }
+    void GlassShell::ToggleTrailer(){
+        trailer_enabled=!trailer_enabled;ResetTrailer(false);
+        g_MenuApplication->ShowNotification(trailer_enabled?"Trailer autoplay enabled for this visit":"Trailer autoplay paused for this visit");
+    }
+    void GlassShell::UpdateTrailer(){
+        using namespace ul::glassnx;
+        if(hub_mode!=1||Conservative()||!trailer_enabled||!motion){StopTrailer();trailer_attempted=true;return;}
+        const auto now=std::chrono::steady_clock::now();
+        if(!trailer_file){
+            const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(now-trailer_idle).count();
+            if(elapsed<0||!TrailerReady(static_cast<u64>(elapsed),true,trailer_available,trailer_attempted))return;
+            trailer_attempted=true;
+            trailer_file=fopen(TrailerPath().c_str(),"rb");if(!trailer_file)return;
+            unsigned char header[12]{};
+            if(fread(header,1,sizeof(header),trailer_file)!=sizeof(header)||!(trailer_remaining=TrailerHeader(header,sizeof(header)))){StopTrailer();return;}
+            auto tex=SDL_CreateTexture(pu::ui::render::GetMainRenderer(),SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,TrailerWidth,TrailerHeight);
+            if(!tex){StopTrailer();return;}
+            SDL_SetTextureScaleMode(tex,SDL_ScaleModeLinear);trailer_texture=pu::sdl2::TextureHandle::New(tex);
+            trailer_next=now;
+        }
+        if(now<trailer_next)return;
+        if(!trailer_remaining){StopTrailer();return;}
+        // No catch-up burst after a slow frame. Keep one decode per tick.
+        trailer_next=now+std::chrono::milliseconds(TrailerFrameMs);
+        unsigned char bytes[4]{};
+        if(fread(bytes,1,4,trailer_file)!=4){StopTrailer();return;}
+        const auto length=TrailerLE(bytes);
+        if(!length||length>TrailerMaxFrameBytes){StopTrailer();return;}
+        trailer_bytes.resize(length);
+        if(fread(trailer_bytes.data(),1,length,trailer_file)!=length||!TrailerJpeg(trailer_bytes.data(),length)){StopTrailer();return;}
+        auto rw=SDL_RWFromConstMem(trailer_bytes.data(),static_cast<int>(length));
+        if(!rw){StopTrailer();return;}
+        auto decoded=IMG_LoadTyped_RW(rw,1,"JPG");
+        if(!decoded){StopTrailer();return;}
+        SDL_Surface *rgba=nullptr;
+        if(decoded->w==static_cast<int>(TrailerWidth)&&decoded->h==static_cast<int>(TrailerHeight))
+            rgba=SDL_ConvertSurfaceFormat(decoded,SDL_PIXELFORMAT_RGBA32,0);
+        SDL_FreeSurface(decoded);
+        if(!rgba){StopTrailer();return;}
+        const bool ok=SDL_UpdateTexture(trailer_texture->Get(),nullptr,rgba->pixels,rgba->pitch)==0;
+        SDL_FreeSurface(rgba);
+        if(!ok){StopTrailer();return;}
+        --trailer_remaining;
+    }
     void GlassShell::RenderGamePage(Renderer &r){
         const int idx=HubEntry();if(idx<0){CloseHub();return;}
         auto &e=entries->GetEntries()[idx];
         const bool suspended=g_GlobalSettings.IsEntrySuspended(e);
+        UpdateTrailer();
+        const bool preview=bool(trailer_texture);
         const auto name=DisplayName(static_cast<u32>(idx));
         auto wide=Conservative()?pu::sdl2::TextureHandle::Ref{}:Banner(hub_id);
         auto icon=CustomIcon(hub_id);if(!icon)icon=entries->GlassIcon(static_cast<u32>(idx),icon_budget);
@@ -985,8 +1054,17 @@ namespace ul::menu::ui {
         FillShape(r,{12,20,32,210},1510,42,345,62,31);
         Label(r,suspended?"SUSPENDED":"YOUR LIBRARY",1682,60,27,315,true);
         if(icon)RoundedArt(r,icon,76,338,132,132,21);
-        Label(r,name,235,329,64,1570);
-        Label(r,e.control.author.empty()?"Installed title":e.control.author,239,414,30,1350);
+        Label(r,name,235,329,64,preview?850:1570);
+        Label(r,e.control.author.empty()?"Installed title":e.control.author,239,414,30,preview?850:1350);
+        if(preview){
+            FillShape(r,{9,16,28,245},1136,108,716,406,28);
+            RoundedArt(r,trailer_texture,1152,119,684,385,20);
+            FillShape(r,{10,18,34,205},1167,133,270,48,20);
+            Label(r,"TRAILER  /  MUTED",1180,141,27,245);
+        }else if(trailer_available&&!Conservative()){
+            FillShape(r,{12,20,32,190},1190,115,654,62,27);
+            Label(r,!motion?"Trailer disabled by reduced motion":!trailer_enabled?"Trailer autoplay paused":trailer_attempted?"Trailer preview finished or unavailable":"Trailer plays after 10 seconds",1210,131,27,614);
+        }
         const auto action=[&](int i,int x,int y,int w,int h,const std::string &title,const std::string &detail,const std::string &glyph){
             const bool sel=hub_focus==i;
             const auto tint=i==0?pu::ui::Color{43,125,93,255}:sel?AccentColor({52,79,113,255}):panel;
@@ -1017,7 +1095,7 @@ namespace ul::menu::ui {
         const bool shot_focus=hub_focus==4,achievement_focus=hub_focus==5;
         FillShape(r,shot_focus?AccentColor({48,67,96,255}):panel,76,650,860,252,28);
         if(shot_focus)OutlineShape(r,{225,239,255,235},76,650,860,252,28);
-        Label(r,"Media gallery",100,669,37,595);
+        Label(r,"Screenshots & media",100,669,37,595);
         Label(r,hub_album_checked?(hub_album_available?std::to_string(hub_screens.size())+(hub_album_partial?" found (partial)":" captures"):"Album unavailable"):"Open gallery",620,681,27,285,false);
         // Right-side prompt is aligned within the panel instead of over the art.
         if(!hub_album_checked){
@@ -1072,6 +1150,7 @@ namespace ul::menu::ui {
         Label(r,"First played  /  "+HubDate(hub_first_played),1015,943,27,829);
         Hint(r,76,1011,220,"A",hub_focus==0?(suspended?"Resume":"Play"):"Select");
         Hint(r,315,1011,190,"B","Back");Hint(r,520,1011,250,"D","Navigate");Hint(r,790,1011,320,"Y","Refresh stats");
+        if(trailer_available)Hint(r,1120,1011,290,"X","Trailer autoplay");
         if(diagnostics){char stats[96]={};snprintf(stats,sizeof(stats),"%.1f FPS | %.0f%% late",display_fps,display_late);Label(r,stats,1430,1022,27,414); }
     }
     void GlassShell::OpenCapture(size_t index){
@@ -1586,6 +1665,7 @@ namespace ul::menu::ui {
             return;
         }
         if(hub_mode==1){
+            if(down&HidNpadButton_X){ToggleTrailer();return;}
             if(down&HidNpadButton_Y){ReadHubStats();return;}
             // Focus order follows the visual grid: Play, Favorite, Screenshots,
             // Achievements, Artwork, Category.
@@ -3815,6 +3895,7 @@ namespace ul::menu::ui {
         }
     }
     void GlassShell::HandleInput(u64 down,pu::ui::TouchPoint touch) {
+        if(hub_mode==1&&(down||!touch.IsEmpty()))ResetTrailer(false);
         if(hub_mode!=13){if(down&(HidNpadButton_A|HidNpadButton_B))PlayPrismSound(1);
         else if(down&(HidNpadButton_Up|HidNpadButton_Down|HidNpadButton_Left|HidNpadButton_Right|HidNpadButton_L|HidNpadButton_R))PlayPrismSound(0);}
         if(files_open){FilesInput(down,touch);return;}
@@ -3962,6 +4043,7 @@ namespace ul::menu::ui {
             if(!conservative)next_metrics={};
         }
         UpdateMotion();FrameDiagnostics();ReadStatus();
+        if(hub_mode!=1&&trailer_file)StopTrailer();
         if(hub_mode==1&&hub_stats_pending)ReadHubStats();
         if(music_owned)UpdateMusic();
         if(hub_mode==1||hub_mode==2||hub_mode==8||hub_mode==9||hub_mode==10||hub_mode==11||hub_mode==12||hub_mode==13||hub_mode==14||hub_mode==15||hub_mode==16){

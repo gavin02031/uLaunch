@@ -65,3 +65,6 @@ Per-drive occupied-size decoding now retains base application, patch and add-on 
 
 ## Prism frontend polish
 SUMEE Lite is a visual and architectural reference, not a code/asset dependency (CC BY-NC-SA vs GPL). Original native tile geometry distinguishes round utility icons from rounded square game art, keeps focus motion within the hit area and adds a selected label backing. The dock uses circular optical symbols and Library/Apps retain separate art treatments. See docs/FRONTEND-DESIGN.md for device acceptance. Existing launch, storage and recovery logic is unchanged.
+
+## Game Center 2.0 media preview
+Individual game pages now have an optional local muted trailer preview after 10 seconds without input. The first implementation uses bounded 480x270 JPEG frames at 10fps and a single streaming texture, stops on input or leaving the page, and disables during Safe Mode, suspended games and reduced motion. A local FFmpeg converter is supplied; no automatic MP4/online trailer playback or audio yet. See docs/GAME-CENTER.md. Hardware performance remains unverified.
