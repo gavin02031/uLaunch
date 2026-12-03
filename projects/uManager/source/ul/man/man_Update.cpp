@@ -62,6 +62,14 @@ namespace ul::man {
             }
             fclose(x);fclose(y);return ok;
         }
+        bool NonemptyFile(const std::string &path){
+            struct stat st{};
+            return stat(path.c_str(),&st)==0&&S_ISREG(st.st_mode)&&st.st_size>0;
+        }
+        bool Absent(const std::string &path){
+            struct stat st{};
+            return stat(path.c_str(),&st)!=0&&errno==ENOENT;
+        }
         void RecordFailure(const char *step,const std::string &dst,int code){
             Failure=std::string(step)+": "+dst+" (errno "+std::to_string(code)+")";
             // Keep diagnostics available even when the normal logging layer is unavailable.
@@ -180,6 +188,49 @@ namespace ul::man {
     void SetGlassRecoveryMode(bool enabled){RecoveryMode=enabled;}
     bool IsGlassRecoveryMode(){return RecoveryMode;}
     bool GlassUpdatePending(){return Exists(W("pending"));}
+    bool DisableHomeForRecovery(std::string &message){
+        if(!GlassUpdatePending()){message="No interrupted update. Use the normal HOME toggle.";return false;}
+        if(Absent(Active)){message="HOME override already absent. Restart to use Nintendo HOME.";return true;}
+        if(!NonemptyFile(Active)){message="Cannot inspect HOME override; no files changed.";return false;}
+        // Only remove an override with a byte-identical retained copy. Never
+        // remove other HOME replacements, themes, or the recovery journal.
+        bool known=false;
+        for(const auto &candidate:{Dest(0),W("old-",0),W("new-",0)}){
+            if(NonemptyFile(candidate)&&Same(Active,candidate)){known=true;break;}
+        }
+        if(!known){message="HOME override does not match a retained GlassNX file. No files changed.";return false;}
+        if(remove(Active)!=0||!Absent(Active)){
+            RecordFailure("Disable HOME for recovery",Active,errno);
+            message="Could not verify HOME override removal. "+Failure;return false;
+        }
+        message="GlassNX HOME disabled. Restart to use Nintendo HOME. The interrupted update, backups and settings remain intact.";
+        return true;
+    }
+    bool FinishVerifiedGlassUpdate(std::string &message){
+        if(!IsGlassRecoveryMode()){message="Open the separate GlassNXRecovery app first.";return false;}
+        bool active=false;unsigned mask=0;
+        if(!ReadJournal(W("pending"),active,mask)){message="No valid pending recovery journal. Nothing changed.";return false;}
+        bool installed=true,backups=true;
+        for(size_t k=0;k<Count;k++){
+            if(!NonemptyFile(W("new-",k))||!Same(W("new-",k),Dest(k)))installed=false;
+            if((mask&(1u<<k))&&!NonemptyFile(W("old-",k)))backups=false;
+        }
+        const bool home=active?(NonemptyFile(Active)&&Same(Active,W("new-",0))):Absent(Active);
+        if(!ul::glassnx::CanFinishPendingUpdate(true,installed,backups,home,!Absent(W("last")))){
+            message=!installed?"Installed files do not match the staged update. Restore previous instead.":
+                    !backups?"Rollback backup incomplete. No changes made.":
+                    !home?"HOME activation does not match the journal. Restore previous instead.":
+                    "Existing rollback journal or storage error. No changes made.";
+            return false;
+        }
+        if(rename(W("pending").c_str(),W("last").c_str())!=0){
+            RecordFailure("Finish verified update",W("last"),errno);
+            message="Could not finalize update journal. "+Failure;return false;
+        }
+        // Preserve the ZIP: it may have been replaced since the interrupted run.
+        message="Installed files match the staged update. Rollback retained. Restart console.";
+        return true;
+    }
     bool PrepareGlassRecovery(std::string &message){
         if(RecoveryMode)return true;
         if(!Replace(Dest(ManagerIndex),Recovery)){

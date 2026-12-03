@@ -16,4 +16,6 @@ int main(){
     assert(!HasUpdateSpace(UpdateReserve+99,60,40));
     assert(!HasUpdateSpace(0,0,0));
     assert(!HasUpdateSpace(UpdateReserve,UINT64_MAX,1));
+    for(unsigned bits=0;bits<32;++bits)
+        assert(CanFinishPendingUpdate(bits&1,bits&2,bits&4,bits&8,bits&16)==(bits==15));
 }

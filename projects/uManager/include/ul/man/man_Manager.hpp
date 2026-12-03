@@ -20,6 +20,8 @@ namespace ul::man {
     bool InstallGlassUpdate(std::string &message,const InstallProgress &progress={});
     bool RestoreGlassUpdate(std::string &message,const InstallProgress &progress={});
     bool GlassUpdatePending();
+    bool DisableHomeForRecovery(std::string &message);
+    bool FinishVerifiedGlassUpdate(std::string &message);
 
     struct Version {
         u32 major;

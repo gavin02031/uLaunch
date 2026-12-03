@@ -57,6 +57,7 @@ namespace ul::man::ui {
         }
 
         inline std::string GetStatus() {
+            if(GlassUpdatePending())return "Interrupted update - recovery options";
             std::string status = "GlassNX: ";
             if(IsBasePresent()) {
                 if(IsSystemActive()) {
@@ -153,7 +154,20 @@ namespace ul::man::ui {
 
     void MainMenuLayout::activate_DefaultKey() {
         if(GlassUpdatePending()) {
-            g_MainApplication->CreateShowDialog("GlassNX","Interrupted update. Restore previous version using Update / Recovery first.",{"OK"},true);
+            const auto action=g_MainApplication->CreateShowDialog("Interrupted update",
+                "Choose recovery, or restart into Nintendo HOME without clearing the pending update.",
+                {"Cancel","Nintendo HOME","Recovery options"},true);
+            if(action==2){update_DefaultKey();return;}
+            if(action!=1)return;
+            if(g_MainApplication->CreateShowDialog("Switch to Nintendo HOME?",
+                "Close all games first. Only the matching HOME override will be removed. Recovery files and saves remain intact.",
+                {"Cancel","Disable HOME"},true)!=1)return;
+            std::string message;
+            const bool ok=DisableHomeForRecovery(message);
+            if(!ok){g_MainApplication->CreateShowDialog("GlassNX",message,{"OK"},true);return;}
+            if(g_MainApplication->CreateShowDialog("GlassNX",message,{"Restart now","Later"},true)==0){
+                g_MainApplication->FadeOut();RebootSystem();
+            }
             return;
         }
         if(IsBasePresent()) {
@@ -282,6 +296,14 @@ namespace ul::man::ui {
         if(g_MainApplication->CreateShowDialog("Verified download",release.tag+" is staged on your SD card. Install now or keep the ZIP for later?",{"Install now","Later"},true)==0)RunUpdateAction(0);
     }
     void MainMenuLayout::update_DefaultKey() {
+        if(GlassUpdatePending()){
+            const auto choice=g_MainApplication->CreateShowDialog("Interrupted update",
+                "Verify whether the update already completed, or restore the previous installation.",
+                {"Cancel","Verify completed update","Restore previous","Nintendo HOME"},true);
+            if(choice==3){activate_DefaultKey();return;}
+            if(choice==1||choice==2)RunUpdateAction(choice==1?3:1);
+            return;
+        }
         const auto choice=g_MainApplication->CreateShowDialog("GlassNX Update & Recovery",
             "Check GitHub for verified GlassNX packages, install a local ZIP, or restore a backup.",
             {"Check GitHub","Install ZIP","Restore previous","Toggle safe mode","Cancel"},true);
@@ -297,11 +319,23 @@ namespace ul::man::ui {
             g_MainApplication->CreateShowDialog("Safe rendering",ok?"Setting changed. Restart the console to apply.":"Unable to change setting",{"OK"},true);
             return;
         }
-        if(choice!=0&&choice!=1)return;
+        if(choice!=0&&choice!=1&&choice!=3)return;
         if(!IsGlassRecoveryMode()){
             std::string handoff;
             const bool ready=PrepareGlassRecovery(handoff);
             g_MainApplication->CreateShowDialog(ready?"Continue in Recovery":"Recovery unavailable",handoff,{"OK"},true);
+            return;
+        }
+        if(choice==3){
+            if(g_MainApplication->CreateShowDialog("Verify completed update?",
+                "Compare installed files against the staged files and retain the previous rollback. No software files will be replaced.",
+                {"Cancel","Verify"},true)!=1)return;
+            std::string message;
+            const bool ok=FinishVerifiedGlassUpdate(message);
+            this->activate_menu_item->SetName(GetStatus());this->ReloadMenu();
+            if(g_MainApplication->CreateShowDialog("GlassNX",message,ok?std::vector<std::string>{"Restart now","Later"}:std::vector<std::string>{"OK"},true)==0&&ok){
+                g_MainApplication->FadeOut();RebootSystem();
+            }
             return;
         }
         const auto confirm=g_MainApplication->CreateShowDialog(choice==0?"Install update?":"Restore previous version?",
