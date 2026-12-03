@@ -32,8 +32,30 @@ jobs:
       run: |
         sudo -n apt-get update
         sudo -n apt-get install -y --no-install-recommends patch autoconf automake diffutils pkgconf fakeroot git maven file tar bzip2 zstd python3 python3-requests python3-pil python-is-python3 zip ca-certificates
-        sudo -n dkp-pacman --noconfirm -U \
-          "https://wii.leseratte10.de/devkitPro/other-stuff/dkp-toolchain-vars-1.0.2-1-any.pkg.tar.xz"
+    - name: Prepare pinned toolchain environment scripts
+      shell: bash
+      env:
+        VARS_REVISION: 3d3f286683eff01eb6f4bf9e83e43c8b8600a206
+      run: |
+        set -euo pipefail
+        vars_dir="$(mktemp -d)"
+        git -C "$vars_dir" init
+        git -C "$vars_dir" remote add origin https://github.com/devkitPro/pacman-packages.git
+        git -C "$vars_dir" fetch --depth=1 origin "$VARS_REVISION"
+        git -C "$vars_dir" checkout --detach FETCH_HEAD
+        test "$(git -C "$vars_dir" rev-parse HEAD)" = "$VARS_REVISION"
+        # Preserve the previous dkp-toolchain-vars 1.0.2 environment from
+        # its original package source, without the retired mirror archive.
+        cd "$vars_dir/dkp-toolchain-vars"
+        sha256sum -c <<'CHECKSUMS'
+        f3caba3a8864a31a50ff50131f39d160013b6d0b8a2e7e6ac90ca44b591fcb57  devkita64.sh
+        3c65507df9ed4e76f4ce137ed32d4226a4829f6c38cd0d7324d8c0a550c49212  switchvars.sh
+        ea4776bcbd859a3f6913ab428676e546d20febc7200ff136cb6cd41fdbfe5331  portlibs_prefix.sh
+        CHECKSUMS
+        sudo -n install -m 644 devkita64.sh switchvars.sh /opt/devkitpro/
+        sudo -n install -m 755 portlibs_prefix.sh /opt/devkitpro/
+        cd "$GITHUB_WORKSPACE"
+        rm -rf "$vars_dir"
 
     - name: Set workspace permissions
       run: chmod 777 -R "$GITHUB_WORKSPACE"
