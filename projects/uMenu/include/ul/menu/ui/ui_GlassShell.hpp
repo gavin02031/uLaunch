@@ -63,6 +63,8 @@ namespace ul::menu::ui {
         void OpenStorageSoftware(bool sd);
         void RefreshStorageSoftware();
         void ArchiveStorageSoftware();
+        void ShowStorageDetails();
+        ul::glassnx::StorageUsage storage_usage{};
         void RenderStorageSoftware(Renderer &r);
         void StorageInput(u64 down);
         std::string StorageSummary(s64 total,s64 free) const;

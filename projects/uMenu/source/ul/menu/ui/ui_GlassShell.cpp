@@ -2172,11 +2172,18 @@ namespace ul::menu::ui {
         }
         bool ReadSoftwareSizes(ul::glassnx::StorageSoftware &title){
             title.internal_bytes=title.sd_bytes=-1;
+            title.internal_parts={};title.sd_parts={};
             NsApplicationOccupiedSize occupied{};
             if(R_FAILED(nsCalculateApplicationOccupiedSize(title.id,&occupied)))return false;
             const auto *raw=reinterpret_cast<const std::uint8_t*>(&occupied);
-            if(title.location&1u)title.internal_bytes=ul::glassnx::DecodeOccupiedSize(raw,sizeof(occupied),NcmStorageId_BuiltInUser);
-            if(title.location&2u)title.sd_bytes=ul::glassnx::DecodeOccupiedSize(raw,sizeof(occupied),NcmStorageId_SdCard);
+            if(title.location&1u){
+                title.internal_parts=ul::glassnx::DecodeStorageBreakdown(raw,sizeof(occupied),NcmStorageId_BuiltInUser);
+                title.internal_bytes=title.internal_parts.Total();
+            }
+            if(title.location&2u){
+                title.sd_parts=ul::glassnx::DecodeStorageBreakdown(raw,sizeof(occupied),NcmStorageId_SdCard);
+                title.sd_bytes=title.sd_parts.Total();
+            }
             return (!(title.location&1u)||title.internal_bytes>=0)&&(!(title.location&2u)||title.sd_bytes>=0);
         }
         std::string SoftwareName(u64 id,bool &named){
@@ -2812,6 +2819,7 @@ namespace ul::menu::ui {
     }
     void GlassShell::FilterStorageSoftware(u64 previous){
         storage_titles=ul::glassnx::FilterStorage(storage_all_titles,storage_sd);
+        storage_usage=ul::glassnx::SummarizeStorage(storage_titles,storage_sd);
         storage_focus=ul::glassnx::StorageSelection(storage_titles,previous,storage_focus);
     }
     void GlassShell::SwitchStorageDrive(bool sd){
@@ -2822,7 +2830,7 @@ namespace ul::menu::ui {
     }
     void GlassShell::RefreshStorageSoftware(){
         const u64 selected=storage_focus>=0&&storage_focus<static_cast<int>(storage_titles.size())?storage_titles[storage_focus].id:0;
-        storage_titles.clear();storage_all_titles.clear();storage_partial=false;
+        storage_titles.clear();storage_all_titles.clear();storage_partial=false;storage_usage={};
         if(Conservative()){storage_partial=true;storage_focus=0;return;}
         for(s32 offset=0;offset<4096;){
             NsApplicationRecord records[32]{};s32 count=0;
@@ -2834,6 +2842,7 @@ namespace ul::menu::ui {
                 unsigned location=0;
                 if(!SoftwareLocation(id,location)){storage_partial=true;continue;}
                 if(location&3u){
+                    if(std::any_of(storage_all_titles.begin(),storage_all_titles.end(),[id](const auto &item){return item.id==id;})){storage_partial=true;continue;}
                     ul::glassnx::StorageSoftware title{id,"",location};
                     title.name=SoftwareName(id,title.named);
                     ReadSoftwareSizes(title);
@@ -2888,11 +2897,28 @@ namespace ul::menu::ui {
         result+="\nMeasured immediately after removal. Press Y if capacity has not updated.";
         g_MenuApplication->DisplayDialog("Software archived",result,{"OK"},true);
     }
+    void GlassShell::ShowStorageDetails(){
+        using namespace ul::glassnx;
+        if(storage_focus<0||storage_focus>=static_cast<int>(storage_titles.size()))return;
+        const auto &title=storage_titles[storage_focus];
+        std::string detail;
+        auto append=[&](const char *drive,bool sd){
+            if(!(title.location&(sd?2u:1u)))return;
+            const auto &parts=DriveParts(title,sd);
+            detail+=std::string(drive)+": "+FormatStorageBytes(parts.Total())+"\n";
+            if(parts.Total()>=0)detail+="Base game: "+FormatStorageBytes(parts.application)+
+                " | Updates: "+FormatStorageBytes(parts.patch)+" | DLC: "+FormatStorageBytes(parts.addon)+"\n";
+        };
+        append("System memory",false);append("microSD",true);
+        detail+="Save data and screenshots are not included.";
+        g_MenuApplication->DisplayDialog(title.name,detail,{"OK"},true);
+    }
     void GlassShell::StorageInput(u64 down){
         if(down&HidNpadButton_Y){RefreshStorageSoftware();return;}
         if(down&HidNpadButton_ZL){SwitchStorageDrive(false);return;}
         if(down&HidNpadButton_ZR){SwitchStorageDrive(true);return;}
         if(storage_titles.empty())return;
+        if(down&HidNpadButton_X){ShowStorageDetails();return;}
         if(down&HidNpadButton_A){ArchiveStorageSoftware();return;}
         int step=0;
         if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))step=-1;
@@ -2903,7 +2929,8 @@ namespace ul::menu::ui {
     }
     void GlassShell::RenderStorageSoftware(Renderer &r){
         r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
-        Label(r,"Storage management",100,65,62,1300);
+        Label(r,"Storage Center",100,65,62,1300);
+        Label(r,"ZL / ZR  Switch drive",835,100,27,620);
         Button(r,1510,80,300,80,"B  Back",false,[this](){CloseHub();});
         Button(r,100,165,550,76,"System memory",!storage_sd,[this](){SwitchStorageDrive(false);});
         Button(r,670,165,550,76,"microSD card",storage_sd,[this](){SwitchStorageDrive(true);});
@@ -2911,13 +2938,30 @@ namespace ul::menu::ui {
         const s64 total=storage_sd?total_bytes:internal_total,free=storage_sd?free_bytes:internal_free;
         Surface(r,100,265,1720,150,28,{42,61,88,210});
         Label(r,StorageSummary(total,free),140,275,37,1580);
-        if(total>0&&free>=0&&free<=total)Label(r,ul::glassnx::FormatStorageBytes(total-free)+" used",140,322,27,1580);
-        FillShape(r,{72,85,108,255},140,360,1640,16,8);
-        if(total>0&&free>=0&&free<=total){
+        using namespace ul::glassnx;
+        const auto remainder=UnclassifiedBytes(storage_usage,total,free);
+        const auto &known=storage_usage.known;
+        const pu::ui::Color categories[]={{100,160,240,255},{171,130,235,255},{91,191,166,255},{144,154,175,255}};
+        const char *labels[]={"Games","Updates","DLC","Other / unclassified"};
+        const std::int64_t amounts[]={known.application,known.patch,known.addon,remainder};
+        FillShape(r,{72,85,108,255},140,375,1640,16,8);
+        if(remainder>=0){
+            std::int64_t cumulative=0;int previous=0;
+            for(int k=0;k<4;++k){
+                cumulative+=amounts[k];
+                const int edge=static_cast<int>(1640.0*double(cumulative)/double(total));
+                if(edge>previous)r->RenderRectangleFill(categories[k],140+previous,375,edge-previous,16);
+                previous=edge;
+                const int x=140+k*405;
+                r->RenderRectangleFill(categories[k],x,330,16,16);
+                Label(r,std::string(labels[k])+": "+FormatStorageBytes(amounts[k]),x+25,321,27,375);
+            }
+        }else if(total>0&&free>=0&&free<=total){
             const int used=static_cast<int>(1640.0*double(total-free)/double(total));
-            if(used>0)FillShape(r,AccentColor({115,163,235,255}),140,360,used,16,8);
-        }
-        Label(r,std::to_string(storage_titles.size())+" titles  /  Largest first"+(storage_partial?"  /  Partial scan":""),100,438,30,1240);
+            if(used>0)FillShape(r,AccentColor({115,163,235,255}),140,375,used,16,8);
+            Label(r,"Category totals unavailable or inconsistent",140,322,27,1580);
+        }else Label(r,"Drive capacity unavailable",140,322,27,1580);
+        Label(r,std::to_string(storage_titles.size())+" titles  /  Largest first"+(storage_partial?"  /  Partial scan":"")+(storage_usage.unknown?"  /  "+std::to_string(storage_usage.unknown)+" unknown sizes":""),100,438,30,1240);
         if(!storage_titles.empty())Label(r,"Page "+std::to_string(storage_focus/5+1)+" / "+std::to_string((storage_titles.size()+4)/5),1570,438,30,450,true);
         if(storage_titles.empty())Label(r,storage_partial?"Storage list incomplete. Press Y to retry.":"No software installed on this drive.",100,570,40,1600);
         const int start=(storage_focus/5)*5;
@@ -2935,7 +2979,7 @@ namespace ul::menu::ui {
         else Label(r,"Removal unavailable",1555,975,30,500,true);
         Button(r,100,950,275,80,"L  Previous",false,[this](){StorageInput(HidNpadButton_L);});
         Button(r,395,950,275,80,"R  Next",false,[this](){StorageInput(HidNpadButton_R);});
-        Label(r,"ZL/ZR: Drive",700,980,29,540);
+        if(!storage_titles.empty())Button(r,695,950,570,80,"X  Storage details",false,[this](){ShowStorageDetails();});
     }
 
     std::string GlassShell::StorageText() const {
