@@ -10,6 +10,7 @@
 #include <ul/glassnx/Surface.hpp>
 #include <ul/glassnx/ShapeRaster.hpp>
 #include <ul/glassnx/FrontendTile.hpp>
+#include <ul/glassnx/GameCenterLayout.hpp>
 #include <ul/glassnx/LockscreenPrefs.hpp>
 #include <ul/glassnx/ClockControl.hpp>
 #include <ul/menu/ui/ui_MenuApplication.hpp>
@@ -1029,129 +1030,155 @@ namespace ul::menu::ui {
         --trailer_remaining;
     }
     void GlassShell::RenderGamePage(Renderer &r){
+        using namespace ul::glassnx;
         const int idx=HubEntry();if(idx<0){CloseHub();return;}
         auto &e=entries->GetEntries()[idx];
         const bool suspended=g_GlobalSettings.IsEntrySuspended(e);
         UpdateTrailer();
-        const bool preview=bool(trailer_texture);
+        const bool preview=bool(trailer_texture),conservative=Conservative();
         const auto name=DisplayName(static_cast<u32>(idx));
-        auto wide=Conservative()?pu::sdl2::TextureHandle::Ref{}:Banner(hub_id);
+        const auto wide=conservative?pu::sdl2::TextureHandle::Ref{}:Banner(hub_id);
         auto icon=CustomIcon(hub_id);if(!icon)icon=entries->GlassIcon(static_cast<u32>(idx),icon_budget);
         if(!icon)icon=GetDefaultApplicationIconTexture();
-        const pu::ui::Color base{15,23,38,255},panel{29,42,61,242};
+        const pu::ui::Color base{15,23,38,255},panel{28,40,62,242};
         r->RenderRectangleFill(base,0,0,1920,1080);
-        // Game artwork owns the page; no wallpaper or enclosing white outline.
-        if(wide)Cover(r,wide,0,0,1920,575);
+
+        // A restrained backdrop keeps the title legible even on white box art.
+        if(wide)Cover(r,wide,0,0,1920,642);
+        else r->RenderRectangleFill(AccentColor({29,47,75,255}),0,0,1920,642);
+        r->RenderRectangleFill({10,17,34,184},0,0,1920,642);
+        GameHeroFade(r,185,457);
+
+        const auto back=GameCenterBack;
+        FillShape(r,{18,30,49,235},back.x,back.y,back.w,back.h,29);
+        OutlineShape(r,{185,207,237,112},back.x,back.y,back.w,back.h,29);
+        Hint(r,back.x+13,back.y+10,back.w-25,"B","Library");
+        hits.push_back({back.x,back.y,back.w,back.h,[this](){CloseHub();}});
+
+        if(icon){
+            FillShape(r,{14,25,45,238},76,135,130,130,26);
+            RoundedArt(r,icon,81,140,120,120,23);
+            OutlineShape(r,{227,240,255,140},76,135,130,130,26);
+        }
+        Label(r,"GAME CENTER  /  OVERVIEW",228,148,27,720);
+        Label(r,suspended?"Game suspended":"Nintendo Switch",228,191,37,720);
+        Label(r,e.control.author.empty()?"Installed title":e.control.author,228,233,27,720);
+        Label(r,name,76,272,112,914);
+
+        const auto hero=GameCenterHero;
+        FillShape(r,{7,13,28,230},hero.x,hero.y+9,hero.w,hero.h,40);
+        FillShape(r,AccentColor({34,53,82,255}),hero.x,hero.y,hero.w,hero.h,40);
+        if(preview||wide)RoundedArt(r,preview?trailer_texture:wide,hero.x+10,hero.y+10,hero.w-20,hero.h-30,32);
         else {
-            r->RenderRectangleFill(AccentColor({27,43,66,255}),0,0,1920,575);
-            if(icon)RoundedArt(r,icon,1350,75,385,385,36);
+            // Render the square icon as a floating cartridge rather than stretch it.
+            FillShape(r,{128,173,229,83},hero.x+209,hero.y+59,406,354,80);
+            FillShape(r,{14,23,41,225},hero.x+256,hero.y+86,312,312,53);
+            if(icon)RoundedArt(r,icon,hero.x+267,hero.y+97,290,290,47);
+            OutlineShape(r,{230,243,255,135},hero.x+256,hero.y+86,312,312,53);
         }
-        r->RenderRectangleFill({10,16,28,58},0,0,1920,575);
-        GameHeroFade(r,165,410);
-        FillShape(r,{12,20,32,210},64,42,290,62,31);
-        Hint(r,82,52,255,"B","Library");
-        hits.push_back({64,42,290,62,[this](){CloseHub();}});
-        FillShape(r,{12,20,32,210},1510,42,345,62,31);
-        Label(r,suspended?"SUSPENDED":"YOUR LIBRARY",1682,60,27,315,true);
-        if(icon)RoundedArt(r,icon,76,338,132,132,21);
-        Label(r,name,235,329,64,preview?850:1570);
-        Label(r,e.control.author.empty()?"Installed title":e.control.author,239,414,30,preview?850:1350);
-        if(preview){
-            FillShape(r,{9,16,28,245},1136,108,716,406,28);
-            RoundedArt(r,trailer_texture,1152,119,684,385,20);
-            FillShape(r,{10,18,34,205},1167,133,270,48,20);
-            Label(r,"TRAILER  /  MUTED",1180,141,27,245);
-        }else if(trailer_available&&!Conservative()){
-            FillShape(r,{12,20,32,190},1190,115,654,62,27);
-            Label(r,!motion?"Trailer disabled by reduced motion":!trailer_enabled?"Trailer autoplay paused":trailer_attempted?"Trailer preview finished or unavailable":"Trailer plays after 10 seconds",1210,131,27,614);
+        OutlineShape(r,{216,237,255,167},hero.x,hero.y,hero.w,hero.h,40);
+        FillShape(r,{12,21,36,234},hero.x+24,hero.y+24,preview?260:221,52,24);
+        Label(r,preview?"TRAILER  /  MUTED":"GAME ARTWORK",hero.x+44,hero.y+35,27,preview?220:183);
+        if(!preview&&trailer_available&&!conservative){
+            FillShape(r,{12,21,36,231},hero.x+24,hero.Bottom()-81,491,56,27);
+            Label(r,!motion?"Reduced motion: trailer off":!trailer_enabled?"Autoplay paused":trailer_attempted?"Artwork restored":"Trailer after 10 sec idle",
+                  hero.x+44,hero.Bottom()-70,27,451);
         }
-        const auto action=[&](int i,int x,int y,int w,int h,const std::string &title,const std::string &detail,const std::string &glyph){
-            const bool sel=hub_focus==i;
-            const auto tint=i==0?pu::ui::Color{43,125,93,255}:sel?AccentColor({52,79,113,255}):panel;
-            FillShape(r,tint,x,y,w,h,24);
-            if(sel)OutlineShape(r,{225,239,255,235},x,y,w,h,24);
-            if(i==0){
-                GamePlayIcon(r,x+24,y+(h-55)/2,55);
-                Label(r,title,x+98,y+(h-58)/2,45,w-116);
-            }else{
-                if(!glyph.empty())Glyph(r,glyph,x+20,y+20,40);
-                Label(r,title,x+(glyph.empty()?22:76),y+12,37,w-(glyph.empty()?44:94));
-                if(!detail.empty())Label(r,detail,x+22,y+63,27,w-44);
-            }
-            hits.push_back({x,y,w,h,[this,i](){hub_focus=i;HubAction(i);}});
+
+        const auto card=[&](int i,int radius,pu::ui::Color tint){
+            const auto a=GameCenterActions[i];
+            const bool selected=hub_focus==i;
+            FillShape(r,selected?AccentColor(tint):tint,a.x,a.y,a.w,a.h,radius);
+            OutlineShape(r,selected?pu::ui::Color{235,248,255,255}:pu::ui::Color{159,187,224,118},a.x,a.y,a.w,a.h,radius);
+            if(selected&&!conservative)OutlineShape(r,{188,221,255,149},a.x-3,a.y-3,a.w+6,a.h+6,radius+3);
+            hits.push_back({a.x,a.y,a.w,a.h,[this,i](){hub_focus=i;HubAction(i);}});
+            return a;
         };
-        action(0,76,492,342,108,suspended?"Resume":"Play","","play");
-        // Statistics are text, not faux buttons.
-        Label(r,"PLAY TIME",460,502,27,300);Label(r,HubPlaytime(),460,539,45,300);
-        Label(r,"LAUNCHES",795,502,27,220);Label(r,hub_stats_valid?std::to_string(hub_launches):"Unavailable",795,539,45,240);
-        Label(r,"LAST PLAYED",1070,502,27,365);Label(r,HubDate(hub_last_played),1070,545,37,370);
-        action(1,1510,492,334,108,Favorite(hub_id)?"Favorited":"Favorite",Favorite(hub_id)?"In your collection":"Add to collection","star");
-        r->RenderRectangleFill({56,74,98,160},76,626,1768,2);
-        // Content-first dashboard with live milestone badges and optional Album previews.
+        const auto play=card(0,38,hub_focus==0?pu::ui::Color{45,131,109,255}:pu::ui::Color{34,92,82,255});
+        FillShape(r,{14,55,54,210},play.x+15,play.y+15,68,68,34);
+        GamePlayIcon(r,play.x+25,play.y+25,48);
+        Label(r,suspended?"Resume":"Play",play.x+101,play.y+18,45,play.w-123);
+        const auto favorite=card(1,38,hub_focus==1?pu::ui::Color{66,84,127,255}:panel);
+        Glyph(r,"star",favorite.x+21,favorite.y+28,40);
+        Label(r,Favorite(hub_id)?"Favorited":"Favorite",favorite.x+77,favorite.y+24,37,favorite.w-98);
+
+        const auto stats=GameCenterStats;
+        FillShape(r,{23,36,57,246},stats.x,stats.y,stats.w,stats.h,27);
+        OutlineShape(r,{142,177,222,106},stats.x,stats.y,stats.w,stats.h,27);
+        const auto metric=[&](int i,const char *key,const std::string &value){
+            const int cell=stats.w/4,x=stats.x+i*cell;
+            if(i)r->RenderRectangleFill({134,164,203,91},x,stats.y+20,2,65);
+            Label(r,key,x+25,stats.y+10,27,cell-49);
+            Label(r,value,x+25,stats.y+44,37,cell-49);
+        };
+        metric(0,"PLAY TIME",HubPlaytime());
+        metric(1,"LAUNCHES",hub_stats_valid?std::to_string(hub_launches):"Unavailable");
+        metric(2,"LAST PLAYED",HubDate(hub_last_played));
+        metric(3,"FIRST PLAYED",HubDate(hub_first_played));
+
+        const auto heading=[&](GameCenterRect a,const char *glyph,const char *title,pu::ui::Color color){
+            FillShape(r,color,a.x+20,a.y+16,58,58,29);
+            Glyph(r,glyph,a.x+32,a.y+28,34);
+            Label(r,title,a.x+94,a.y+20,37,a.w-300);
+        };
+        const auto media=card(4,28,hub_focus==4?pu::ui::Color{44,65,97,255}:panel);
+        heading(media,"album","Screenshots & media",{48,90,132,255});
+        Label(r,hub_album_checked?(hub_album_available?std::to_string(hub_screens.size())+(hub_album_partial?" (partial)":" captures"):"Unavailable"):"Open gallery",
+              media.Right()-210,media.y+29,27,190);
+        if(hub_screens.empty()){
+            Label(r,!hub_album_checked?"Your captured moments":hub_album_available?"No captures found":"Album unavailable",
+                  media.x+24,media.y+97,37,media.w-48);
+            Label(r,hub_album_checked?"Open the gallery to check again.":"Open to load this game's Album screenshots.",
+                  media.x+24,media.y+150,27,media.w-48);
+        }else{
+            for(size_t i=0;i<3&&i<hub_screens.size();++i){
+                const int x=media.x+22+int(i)*278,y=media.y+79;
+                if(hub_thumbnails[i])RoundedArt(r,hub_thumbnails[i],x,y,232,130,15);
+                else {FillShape(r,{42,56,78,255},x,y,232,130,15);Glyph(r,"album",x+94,y+43,44);}
+            }
+        }
+
         const auto hours=hub_play_ns/3600000000000ULL;
         const bool earned[]={hub_launches>=1,hub_launches>=5,hub_launches>=20,hours>=1,hours>=10,hours>=50};
         const auto progress=HubProgress();
-        int count=0;for(unsigned i=0;i<6;++i)if((progress&&progress->unlocked[i])||(hub_stats_valid&&earned[i]))++count;
-        const bool shot_focus=hub_focus==4,achievement_focus=hub_focus==5;
-        FillShape(r,shot_focus?AccentColor({48,67,96,255}):panel,76,650,860,252,28);
-        if(shot_focus)OutlineShape(r,{225,239,255,235},76,650,860,252,28);
-        Label(r,"Screenshots & media",100,669,37,595);
-        Label(r,hub_album_checked?(hub_album_available?std::to_string(hub_screens.size())+(hub_album_partial?" found (partial)":" captures"):"Album unavailable"):"Open gallery",620,681,27,285,false);
-        // Right-side prompt is aligned within the panel instead of over the art.
-        if(!hub_album_checked){
-            Glyph(r,"album",104,747,64);
-            Label(r,"Your captured moments",186,742,37,710);
-            Label(r,"Open to load this game's Album screenshots.",186,798,27,710);
-        }else if(hub_screens.empty()){
-            Glyph(r,"album",104,747,64);
-            Label(r,hub_album_available?"No captures found":"Album unavailable",186,742,37,710);
-            Label(r,"Open the gallery to check again.",186,798,27,710);
-        }else{
-            for(size_t i=0;i<3&&i<hub_screens.size();++i){
-                const int x=100+int(i)*270;
-                if(hub_thumbnails[i])RoundedArt(r,hub_thumbnails[i],x,735,252,142,15);
-                else {FillShape(r,{42,56,78,255},x,735,252,142,15);Glyph(r,"album",x+103,782,46);}
-            }
-        }
-        hits.push_back({76,650,860,252,[this](){hub_focus=4;HubAction(4);}});
-        FillShape(r,achievement_focus?AccentColor({48,67,96,255}):panel,960,650,884,252,28);
-        if(achievement_focus)OutlineShape(r,{225,239,255,235},960,650,884,252,28);
-        const bool smo=hub_id==ul::glassnx::SmoTitleId;
+        const bool smo=hub_id==SmoTitleId;
         const int total=smo?12:6;
+        int count=0;for(unsigned i=0;i<6;++i)if((progress&&progress->unlocked[i])||(hub_stats_valid&&earned[i]))++count;
         if(smo)count=smo_ready?static_cast<int>(smo_journal.Count()):0;
-        Label(r,"Achievements",984,669,37,520);
-        Label(r,(smo?smo_ready&&smo_journal.observed:hub_stats_valid||progress)?std::to_string(count)+" / "+std::to_string(total):"Unknown",1640,680,30,175);
-        FillShape(r,{65,78,99,255},984,730,836,9,4);
-        if(count)FillShape(r,{110,207,162,255},984,730,836*count/total,9,4);
+        const bool known=smo?smo_ready&&smo_journal.observed:hub_stats_valid||progress;
+        const auto goals=card(5,28,hub_focus==5?pu::ui::Color{44,65,97,255}:panel);
+        heading(goals,"star","Achievements",{108,76,128,255});
+        Label(r,known?std::to_string(count)+" / "+std::to_string(total):"Unknown",goals.Right()-190,goals.y+27,30,169);
+        FillShape(r,{63,80,105,255},goals.x+24,goals.y+82,goals.w-48,10,4);
+        if(known&&count)FillShape(r,{120,220,183,255},goals.x+24,goals.y+82,(goals.w-48)*std::clamp(count,0,total)/total,10,4);
         for(int i=0;i<6;++i){
-            const int x=984+i*140;
+            const int x=goals.x+25+i*137,y=goals.y+102;
             const bool done=smo?(smo_ready&&smo_journal.unlocked[i]):(progress&&progress->unlocked[i])||(hub_stats_valid&&earned[i]);
-            FillShape(r,done?pu::ui::Color{69,103,91,255}:pu::ui::Color{43,55,74,255},x,760,118,82,18);
-            Glyph(r,done?"star":"lock",x+37,778,44);
+            FillShape(r,done?pu::ui::Color{54,103,91,255}:pu::ui::Color{40,55,77,255},x,y,113,62,20);
+            Glyph(r,done?"star":"lock",x+39,y+13,35);
         }
-        std::string next="All local milestones earned";
-        for(unsigned i=0;i<6;++i)if(!((progress&&progress->unlocked[i])||(hub_stats_valid&&earned[i]))){next=std::string("Next: ")+ul::glassnx::AchievementDefs[i].name;break;}
+        std::string next=known?"All local milestones earned":"Open achievements for details";
+        if(known)for(unsigned i=0;i<6;++i)if(!((progress&&progress->unlocked[i])||(hub_stats_valid&&earned[i]))){next=std::string("Next: ")+AchievementDefs[i].name;break;}
         if(smo){
             next="Odyssey goals  /  Slot 1";
-            if(smo_ready&&smo_journal.observed){next="All Odyssey goals earned";for(size_t i=0;i<ul::glassnx::SmoGoals.size();++i)if(!smo_journal.unlocked[i]){next=std::string("Next: ")+ul::glassnx::SmoGoals[i].name;break;}}
+            if(known){next="All Odyssey goals earned";for(size_t i=0;i<SmoGoals.size();++i)if(!smo_journal.unlocked[i]){next=std::string("Next: ")+SmoGoals[i].name;break;}}
             else if(!smo_status.empty())next=smo_status;
         }
-        Label(r,next,984,858,27,820);
-        hits.push_back({960,650,884,252,[this](){hub_focus=5;HubAction(5);}});
-        const auto compact=[&](int i,int x,int w,const std::string &title){
-            const bool sel=hub_focus==i;
-            FillShape(r,sel?AccentColor({52,79,113,255}):panel,x,923,w,68,20);
-            if(sel)OutlineShape(r,{225,239,255,235},x,923,w,68,20);
-            Label(r,title,x+20,939,30,w-40);
-            hits.push_back({x,923,w,68,[this,i](){hub_focus=i;HubAction(i);}});
+        Label(r,next,goals.x+24,goals.y+176,27,goals.w-48);
+
+        const auto short_action=[&](int i,const char *glyph,const char *title){
+            const auto a=card(i,24,hub_focus==i?pu::ui::Color{63,81,122,255}:panel);
+            Glyph(r,glyph,a.x+22,a.y+17,36);
+            Label(r,title,a.x+74,a.y+16,30,a.w-100);
         };
-        compact(2,76,360,"Artwork Studio");
-        compact(3,454,530,"Game customization");
-        Label(r,"First played  /  "+HubDate(hub_first_played),1015,943,27,829);
-        Hint(r,76,1011,220,"A",hub_focus==0?(suspended?"Resume":"Play"):"Select");
-        Hint(r,315,1011,190,"B","Back");Hint(r,520,1011,250,"D","Navigate");Hint(r,790,1011,320,"Y","Refresh stats");
-        if(trailer_available)Hint(r,1120,1011,290,"X","Trailer autoplay");
-        if(diagnostics){char stats[96]={};snprintf(stats,sizeof(stats),"%.1f FPS | %.0f%% late",display_fps,display_late);Label(r,stats,1430,1022,27,414); }
+        short_action(2,"palette","Artwork Studio");
+        short_action(3,"settings","Game customization");
+        const auto footer=GameCenterFooter;
+        Hint(r,footer.x,footer.y,220,"A",hub_focus==0?(suspended?"Resume":"Play"):"Select");
+        Hint(r,footer.x+239,footer.y,190,"B","Back");Hint(r,footer.x+444,footer.y,250,"D","Navigate");
+        Hint(r,footer.x+714,footer.y,310,"Y","Refresh stats");
+        if(trailer_available&&!conservative)Hint(r,footer.x+1034,footer.y,290,"X","Trailer autoplay");
+        if(diagnostics){char timing[96]={};snprintf(timing,sizeof(timing),"%.1f FPS | %.0f%% late",display_fps,display_late);Label(r,timing,1430,1022,27,414);}
     }
     void GlassShell::OpenCapture(size_t index){
         if(index>=hub_screens.size()||Conservative())return;
@@ -1667,14 +1694,13 @@ namespace ul::menu::ui {
         if(hub_mode==1){
             if(down&HidNpadButton_X){ToggleTrailer();return;}
             if(down&HidNpadButton_Y){ReadHubStats();return;}
-            // Focus order follows the visual grid: Play, Favorite, Screenshots,
-            // Achievements, Artwork, Category.
-            constexpr int routes[6][4]={{0,1,0,4},{0,1,1,5},{2,3,4,2},{2,3,5,3},{4,5,0,2},{4,5,1,3}};
+            using ul::glassnx::GameCenterDirection;
+            using ul::glassnx::MoveGameCenterFocus;
             hub_focus=std::clamp(hub_focus,0,5);
-            if(down&(HidNpadButton_Left|HidNpadButton_StickLLeft))hub_focus=routes[hub_focus][0];
-            else if(down&(HidNpadButton_Right|HidNpadButton_StickLRight))hub_focus=routes[hub_focus][1];
-            else if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))hub_focus=routes[hub_focus][2];
-            else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))hub_focus=routes[hub_focus][3];
+            if(down&(HidNpadButton_Left|HidNpadButton_StickLLeft))hub_focus=MoveGameCenterFocus(hub_focus,GameCenterDirection::Left);
+            else if(down&(HidNpadButton_Right|HidNpadButton_StickLRight))hub_focus=MoveGameCenterFocus(hub_focus,GameCenterDirection::Right);
+            else if(down&(HidNpadButton_Up|HidNpadButton_StickLUp))hub_focus=MoveGameCenterFocus(hub_focus,GameCenterDirection::Up);
+            else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))hub_focus=MoveGameCenterFocus(hub_focus,GameCenterDirection::Down);
             else if(down&HidNpadButton_A)HubAction(hub_focus);
             return;
         }
@@ -4157,7 +4183,7 @@ namespace ul::menu::ui {
                 }else Label(r,"SELECTED GAME",122,310,27);
                 Label(r,DisplayName(idx),122,350,45,610);
                 Label(r,suspended?"Suspended":(e.Is<EntryType::Application>() && std::find(recent.begin(),recent.end(),e.app_info.app_id)!=recent.end()?"Recently played":"Ready to play"),122,410,27,610);
-                Button(r,112,445,250,78,IsGameEntry(idx)&&!safe_mode?"Open":suspended?"Resume":"Play",true,[this,idx](){OpenEntry(idx);});
+                Button(r,112,445,250,78,IsGameEntry(idx)&&!safe_mode?"Game page":suspended?"Resume":"Play",true,[this,idx](){OpenEntry(idx);});
                 if(suspended) {
                     Surface(r,380,445,300,78,38,{144,62,96,180});
                     Hint(r,400,465,260,"X","Close game");

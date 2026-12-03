@@ -1,6 +1,9 @@
 # Game Center 2.0 — media preview
 The existing Game Center includes user-specific Horizon statistics, local milestone journal, Odyssey save goals, Album screenshots and an Artwork Studio. The preview expands the individual game page without writing game data.
 
+## Frontend polish
+The game page uses a console-native take on SUMEE! Lite’s LiveArea and iiSU’s artwork-first details: a dedicated media frame, a Play or Resume capsule, and one aligned strip for four play statistics. The existing media, achievements, artwork, and customization actions use fixed Switch-friendly touch rectangles and controller focus. Square artwork stays square if a wide banner is absent. No third-party code or artwork is bundled.
+
 ## Trailers
 Place a locally authorized trailer at /glassnx/trailers/<lowercase 16-digit title ID>.gnxt. Convert MP4 or other local video on a computer with Python 3 and FFmpeg:
 ```
