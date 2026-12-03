@@ -13,4 +13,23 @@ int main(){
     j[10]=225;assert(!TrailerJpeg(j,sizeof(j)));j[10]=224;
     j[3]=0xc2;assert(!TrailerJpeg(j,sizeof(j)));j[3]=0xc0;
     assert(!TrailerJpeg(j,sizeof(j)-1));
+    TrailerOptOuts off,remembered;
+    constexpr std::uint64_t odyssey=0x0100000000010000ULL,other=0x0100000000010100ULL;
+    assert(TrailerAutoplay(off,odyssey));
+    off.insert(odyssey);
+    assert(!TrailerAutoplay(off,odyssey)&&TrailerAutoplay(off,other));
+    auto file=std::tmpfile();assert(file);
+    assert(WriteTrailerOptOuts(file,off));
+    std::rewind(file);
+    assert(ReadTrailerOptOuts(file,remembered)&&remembered==off);
+    std::fclose(file);
+    file=std::tmpfile();assert(file);
+    assert(std::fputs("GNXTRAILERS 1\n0100000000010000\n0100000000010000\n",file)>=0);
+    std::rewind(file);
+    assert(!ReadTrailerOptOuts(file,remembered)&&remembered==off);
+    std::fclose(file);
+    off.clear();file=std::tmpfile();assert(file);
+    assert(WriteTrailerOptOuts(file,off));std::rewind(file);
+    assert(ReadTrailerOptOuts(file,remembered)&&remembered.empty());
+    std::fclose(file);
 }

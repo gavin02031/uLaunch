@@ -237,11 +237,13 @@ namespace ul::menu::ui {
         std::chrono::steady_clock::time_point trailer_idle{},trailer_next{};
         unsigned trailer_remaining=0;
         bool trailer_available=false,trailer_attempted=false,trailer_enabled=true;
+        ul::glassnx::TrailerOptOuts trailer_opt_outs;
         std::string TrailerPath() const;
         void ResetTrailer(bool new_visit);
         void StopTrailer();
         void UpdateTrailer();
         void ToggleTrailer();
+        void ToggleTrailerPreference();
         void RenderHubScreens(Renderer &r);
         void RenderHubMilestones(Renderer &r);
         std::string HubPlaytime() const;

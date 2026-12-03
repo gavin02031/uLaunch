@@ -35,6 +35,9 @@ extern ul::menu::ui::MenuApplication::Ref g_MenuApplication;
 
 namespace ul::menu::ui {
     namespace {
+        constexpr const char *TrailerPrefsPath="sdmc:/glassnx/trailer-autoplay.cfg";
+        constexpr const char *TrailerPrefsTemp="sdmc:/glassnx/trailer-autoplay.cfg.tmp";
+        constexpr int GameCustomizationRows=5;
         constexpr const char *Themes[] = {"Pastel Dream","Midnight Glass","Frosted White","Aurora"};
         constexpr pu::ui::Color Tints[] = {{36,32,74,0},{12,18,46,158},{196,206,242,40},{21,83,95,100}};
         constexpr pu::ui::Color GlassColors[] = {{93,87,155,255},{40,59,106,255},{115,132,184,255},{43,110,125,255}};
@@ -67,6 +70,7 @@ namespace ul::menu::ui {
     }
     GlassShell::GlassShell(EntryMenu::Ref e,std::function<void(u32)> l,std::function<void()> old,std::function<void()> back,std::function<void()> close)
         :entries(e),launch(l),legacy(old),folder_back(back),close_suspended(close) {LoadPreferences();LoadBackdrop();ReadRecent();LoadCategories();
+        if(auto fp=fopen(TrailerPrefsPath,"rb")){ul::glassnx::ReadTrailerOptOuts(fp,trailer_opt_outs);fclose(fp);}
         if(auto fp=fopen("sdmc:/glassnx/safe-mode","rb")){safe_mode=true;fclose(fp);}
         if(auto fp=fopen("sdmc:/glassnx/enhanced-glass","rb")){enhanced_glass=true;fclose(fp);}
         hide_lockscreen_previews=ul::glassnx::HideLockscreenPreviews();
@@ -98,15 +102,17 @@ namespace ul::menu::ui {
         Label(r,DisplayName(static_cast<u32>(idx)),100,180,37,1400);
         Button(r,1510,95,300,80,"B  Back",false,[this](){ReturnGamePage(3);});
         const auto flags=LaunchFlags(hub_id);
-        const char *names[]={"Artwork Studio","Open from HOME","Launch confirmation","Library category"};
+        const char *names[]={"Artwork Studio","Open from HOME","Launch confirmation","Library category","Trailer autoplay"};
         const auto cat=title_categories.find(hub_id);
-        const std::string descriptions[]={"Change individual cover and banner",flags&1?"Quick launch":"Game page (default)",flags&2?"Ask before starting a game":"Off",cat==title_categories.end()?"Automatic":cat->second==1?"Game":"App"};
-        for(int i=0;i<4;++i){
-            const int y=290+i*150;
-            FillShape(r,hub_focus==i?AccentColor({52,79,113,255}):pu::ui::Color{29,42,61,255},100,y,1720,130,26);
-            if(hub_focus==i)OutlineShape(r,{225,239,255,235},100,y,1720,130,26);
-            Label(r,names[i],132,y+15,45,1600);Label(r,descriptions[i],132,y+74,30,1600);
-            hits.push_back({100,y,1720,130,[this,i](){hub_focus=i;HubAction(i);}});
+        const std::string descriptions[]={"Change individual cover and banner",flags&1?"Quick launch":"Game page (default)",flags&2?"Ask before starting a game":"Off",
+            cat==title_categories.end()?"Automatic":cat->second==1?"Game":"App",
+            ul::glassnx::TrailerAutoplay(trailer_opt_outs,hub_id)?"On  /  Play a local trailer after 10 seconds idle":"Off  /  Keep artwork visible"};
+        for(int i=0;i<GameCustomizationRows;++i){
+            const int y=251+i*140;
+            FillShape(r,hub_focus==i?AccentColor({52,79,113,255}):pu::ui::Color{29,42,61,255},100,y,1720,122,26);
+            if(hub_focus==i)OutlineShape(r,{225,239,255,235},100,y,1720,122,26);
+            Label(r,names[i],132,y+12,45,1600);Label(r,descriptions[i],132,y+69,30,1600);
+            hits.push_back({100,y,1720,122,[this,i](){hub_focus=i;HubAction(i);}});
         }
         Hint(r,100,965,240,"A","Change");Hint(r,370,965,220,"B","Back");
     }
@@ -977,7 +983,7 @@ namespace ul::menu::ui {
         StopTrailer();
         trailer_idle=std::chrono::steady_clock::now();trailer_attempted=false;
         if(new_visit){
-            trailer_enabled=true;trailer_available=false;
+            trailer_enabled=ul::glassnx::TrailerAutoplay(trailer_opt_outs,hub_id);trailer_available=false;
             struct stat st{};
             const auto path=TrailerPath();
             if(!Conservative()&&stat(path.c_str(),&st)==0&&S_ISREG(st.st_mode)&&st.st_size>=12&&
@@ -986,8 +992,29 @@ namespace ul::menu::ui {
         }
     }
     void GlassShell::ToggleTrailer(){
+        if(!trailer_available||Conservative()||!motion)return;
         trailer_enabled=!trailer_enabled;ResetTrailer(false);
         g_MenuApplication->ShowNotification(trailer_enabled?"Trailer autoplay enabled for this visit":"Trailer autoplay paused for this visit");
+    }
+    void GlassShell::ToggleTrailerPreference(){
+        using namespace ul::glassnx;
+        if(!hub_id)return;
+        auto next=trailer_opt_outs;
+        const bool enabled=!TrailerAutoplay(next,hub_id);
+        if(enabled)next.erase(hub_id);
+        else if(next.size()<TrailerOptOutLimit)next.insert(hub_id);
+        else{g_MenuApplication->ShowNotification("Trailer preference limit reached");return;}
+        auto fp=fopen(TrailerPrefsTemp,"wb");
+        if(!fp){g_MenuApplication->ShowNotification("Could not save trailer preference");return;}
+        bool ok=WriteTrailerOptOuts(fp,next);
+        if(fclose(fp)!=0)ok=false;
+        if(!ok||rename(TrailerPrefsTemp,TrailerPrefsPath)!=0){
+            remove(TrailerPrefsTemp);
+            g_MenuApplication->ShowNotification("Could not save trailer preference");return;
+        }
+        trailer_opt_outs.swap(next);
+        trailer_enabled=enabled;ResetTrailer(false);
+        g_MenuApplication->ShowNotification(enabled?"Trailer autoplay saved: On":"Trailer autoplay saved: Off");
     }
     void GlassShell::UpdateTrailer(){
         using namespace ul::glassnx;
@@ -1081,7 +1108,8 @@ namespace ul::menu::ui {
         Label(r,preview?"TRAILER  /  MUTED":"GAME ARTWORK",hero.x+44,hero.y+35,27,preview?220:183);
         if(!preview&&trailer_available&&!conservative){
             FillShape(r,{12,21,36,231},hero.x+24,hero.Bottom()-81,491,56,27);
-            Label(r,!motion?"Reduced motion: trailer off":!trailer_enabled?"Autoplay paused":trailer_attempted?"Artwork restored":"Trailer after 10 sec idle",
+            Label(r,!motion?"Reduced motion: trailer off":!trailer_enabled?
+                      (ul::glassnx::TrailerAutoplay(trailer_opt_outs,hub_id)?"Paused for this visit":"Trailer autoplay off"):trailer_attempted?"Artwork restored":"Trailer after 10 sec idle",
                   hero.x+44,hero.Bottom()-70,27,451);
         }
 
@@ -1177,7 +1205,7 @@ namespace ul::menu::ui {
         Hint(r,footer.x,footer.y,220,"A",hub_focus==0?(suspended?"Resume":"Play"):"Select");
         Hint(r,footer.x+239,footer.y,190,"B","Back");Hint(r,footer.x+444,footer.y,250,"D","Navigate");
         Hint(r,footer.x+714,footer.y,310,"Y","Refresh stats");
-        if(trailer_available&&!conservative)Hint(r,footer.x+1034,footer.y,290,"X","Trailer autoplay");
+        if(trailer_available&&!conservative&&motion)Hint(r,footer.x+1034,footer.y,290,"X","Trailer this visit");
         if(diagnostics){char timing[96]={};snprintf(timing,sizeof(timing),"%.1f FPS | %.0f%% late",display_fps,display_late);Label(r,timing,1430,1022,27,414);}
     }
     void GlassShell::OpenCapture(size_t index){
@@ -1574,6 +1602,7 @@ namespace ul::menu::ui {
         if(hub_mode==12){
             if(action==1)ToggleLaunchFlag(1);else if(action==2)ToggleLaunchFlag(2);
             else if(action==3){hub_mode=3;hub_focus=0;hits.clear();touched=true;}
+            else if(action==4)ToggleTrailerPreference();
             else if(action==0){const auto idx=HubEntry();if(idx>=0){const auto id=hub_id;const auto name=DisplayName(static_cast<u32>(idx));CloseHub();EditArtwork(id,name);}}
             return;
         }
@@ -1713,7 +1742,7 @@ namespace ul::menu::ui {
             else if(down&HidNpadButton_A)HubAction(hub_focus);
             return;
         }
-        const int last=hub_mode==1?4:(hub_mode==4||hub_mode==6)?1:3;
+        const int last=hub_mode==12?GameCustomizationRows-1:(hub_mode==4||hub_mode==6)?1:3;
         if(down&(HidNpadButton_Up|HidNpadButton_StickLUp|HidNpadButton_Left|HidNpadButton_StickLLeft))hub_focus=std::max(0,hub_focus-1);
         else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown|HidNpadButton_Right|HidNpadButton_StickLRight))hub_focus=std::min(last,hub_focus+1);
         else if(down&HidNpadButton_A)HubAction(hub_focus);
