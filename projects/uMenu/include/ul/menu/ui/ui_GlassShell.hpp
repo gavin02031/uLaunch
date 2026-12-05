@@ -79,6 +79,11 @@ namespace ul::menu::ui {
         std::vector<size_t> store_visible;
         std::unique_ptr<ul::menu::store::Job> store_job;
         int store_tab=0,store_focus=0,store_active=-1;
+        ul::glassnx::StoreQueueFilter store_queue_filter=ul::glassnx::StoreQueueFilter::All;
+        bool storage_from_store=false;
+        void ChooseStoreQueueFilter();
+        void OpenStoreInstalled();
+        void LeaveStorageSoftware();
         std::string store_status,store_query,store_source;
         std::chrono::steady_clock::time_point store_started{};
         ul::glassnx::TransferHistory store_rates;

@@ -694,7 +694,7 @@ namespace ul::menu::ui {
     void GlassShell::CloseHub(){
         StopTrailer();
         if(!hub_mode)return;
-        if(hub_mode==15){storage_titles.clear();storage_all_titles.clear();storage_focus=0;}
+        if(hub_mode==15){storage_titles.clear();storage_all_titles.clear();storage_focus=0;storage_from_store=false;}
         if(hub_mode==16){StopStoreWork();store_download_art.clear();store_art_checked.clear();store_detail=false;store_cover.reset();store_product={};store_catalog={};store_visible.clear();store_updates.clear();store_updates_ready=store_updates_only=false;}
         // Keep the local player alive when navigating within the HOME shell.
         // StopAudioForTransition still owns native applet/game/sleep teardown.
@@ -1666,6 +1666,7 @@ namespace ul::menu::ui {
             else if(hub_mode==11)CloseCapture();
             else if(hub_mode==10)OpenProfileOverview();
             else if(hub_mode==16&&store_detail)CloseStoreProduct();
+            else if(hub_mode==15)LeaveStorageSoftware();
             else CloseHub();
             return;
         }
@@ -2339,6 +2340,7 @@ namespace ul::menu::ui {
     void GlassShell::OpenStore(){
         if(Conservative()){g_MenuApplication->ShowNotification("Close the game and disable Safe Mode to use Store");return;}
         CloseHub();hub_mode=16;store_tab=0;store_focus=0;store_query.clear();
+        store_queue_filter=ul::glassnx::StoreQueueFilter::All;
         if(!store_queue_loaded){
             store_queue_ok=store::LoadQueue(store_queue);store_queue_loaded=true;
         }
@@ -2360,6 +2362,27 @@ namespace ul::menu::ui {
         auto old=store_queue;store_queue.erase(store_queue.begin()+store_focus);
         if(!PersistStoreQueue())store_queue=std::move(old);
         FilterStore();
+    }
+    void GlassShell::ChooseStoreQueueFilter(){
+        const auto choice=g_MenuApplication->DisplayDialog("Download filter","Show tasks by their actual queue state.",
+            {"All","Active","Queued / paused","Finished","Errors","Cancel"},true);
+        if(choice<0||choice>=5)return;
+        store_queue_filter=static_cast<ul::glassnx::StoreQueueFilter>(choice);
+        store_focus=ul::glassnx::StoreQueueFocus(ul::glassnx::StoreQueueIndices(store_queue,store_queue_filter),store_focus);
+        hits.clear();touched=true;
+    }
+    void GlassShell::OpenStoreInstalled(){
+        YieldStoreCache();
+        if(store_job||Conservative()){
+            store_status="Pause active transfers before opening installed software";return;
+        }
+        OpenStorageSoftware(true);
+        if(hub_mode==15)storage_from_store=true;
+    }
+    void GlassShell::LeaveStorageSoftware(){
+        const bool from_store=storage_from_store;
+        CloseHub();
+        if(from_store)OpenStore();
     }
     void GlassShell::StoreQueueOptions(){
         YieldStoreCache();
@@ -2477,7 +2500,8 @@ namespace ul::menu::ui {
             if(!query.empty()&&Fold(item.name).find(query)==std::string::npos)continue;
             store_visible.push_back(i);
         }
-        const int count=store_tab==4?static_cast<int>(store_queue.size()):store_tab==3?0:static_cast<int>(store_visible.size());
+        if(store_tab==4){store_focus=ul::glassnx::StoreQueueFocus(ul::glassnx::StoreQueueIndices(store_queue,store_queue_filter),store_focus);return;}
+        const int count=store_tab==3?0:static_cast<int>(store_visible.size());
         store_focus=std::clamp(store_focus,0,std::max(0,count-1));
     }
     void GlassShell::SetStoreTab(int tab){
@@ -2775,9 +2799,11 @@ namespace ul::menu::ui {
     }
     void GlassShell::RestoreDownloadArtwork(){
         if(store_job||store_auto||Conservative()||store_tab!=4)return;
-        const int start=(store_focus/3)*3;
-        for(int i=start;i<start+3&&i<static_cast<int>(store_queue.size());++i){
-            const auto &item=store_queue[i].item;
+        const auto visible=ul::glassnx::StoreQueueIndices(store_queue,store_queue_filter);
+        const auto selected=std::find(visible.begin(),visible.end(),store_focus);
+        const int start=selected==visible.end()?0:static_cast<int>(selected-visible.begin())/3*3;
+        for(int i=start;i<start+3&&i<static_cast<int>(visible.size());++i){
+            const auto &item=store_queue[visible[i]].item;
             if(store_download_art.count(item.sha256)||std::find(store_art_checked.begin(),store_art_checked.end(),item.sha256)!=store_art_checked.end())continue;
             if(store_art_checked.size()>=ul::glassnx::StoreMaxQueue)store_art_checked.erase(store_art_checked.begin());
             store_art_checked.push_back(item.sha256);
@@ -2801,8 +2827,12 @@ namespace ul::menu::ui {
             else if(down&HidNpadButton_X)LoadStoreCover();
             return;
         }
-        if(down&HidNpadButton_L){if(store_tab==0)OpenStoreBrowser();else SetStoreTab(store_tab-1);return;}
-        if(down&HidNpadButton_R){if(store_tab==4)OpenStoreBrowser();else SetStoreTab((store_tab+1)%6);return;}
+        if(down&HidNpadButton_L){if(store_tab==0)OpenStoreInstalled();else SetStoreTab(store_tab-1);return;}
+        if(down&HidNpadButton_R){if(store_tab==4)OpenStoreBrowser();else if(store_tab==5)OpenStoreInstalled();else SetStoreTab(store_tab+1);return;}
+        if(store_tab==4){
+            store_focus=ul::glassnx::StoreQueueFocus(ul::glassnx::StoreQueueIndices(store_queue,store_queue_filter),store_focus);
+            if(down&HidNpadButton_Minus){ChooseStoreQueueFilter();return;}
+        }
         if(store_tab==5){
             if(down&HidNpadButton_Minus)BrowserDownload();
             else if(down&HidNpadButton_ZL)BrowserRecent();
@@ -2836,10 +2866,12 @@ namespace ul::menu::ui {
         else if(down&(HidNpadButton_Down|HidNpadButton_StickLDown))delta=store_tab<3?2:1;
         else if(down&(HidNpadButton_Left|HidNpadButton_StickLLeft))delta=store_tab<3?-1:-3;
         else if(down&(HidNpadButton_Right|HidNpadButton_StickLRight))delta=store_tab<3?1:3;
+        if(store_tab==4){store_focus=ul::glassnx::StoreQueueFocus(ul::glassnx::StoreQueueIndices(store_queue,store_queue_filter),store_focus,delta);return;}
         store_focus=std::clamp(store_focus+delta,0,std::max(0,count-1));
     }
     void GlassShell::RenderStore(Renderer &r){
         PollStore();
+        if(store_tab==4)store_focus=ul::glassnx::StoreQueueFocus(ul::glassnx::StoreQueueIndices(store_queue,store_queue_filter),store_focus);
         RestoreDownloadArtwork();
         if(store_job&&store_job->IsDownload()){
             const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-store_started).count();
@@ -2847,12 +2879,15 @@ namespace ul::menu::ui {
         }
         if(store_detail){RenderStoreProduct(r);return;}
         const bool downloads=store_tab==4;
-        r->RenderRectangleFill(downloads?pu::ui::Color{18,28,43,255}:pu::ui::Color{37,35,48,255},0,0,1920,1080);
-        FillShape(r,downloads?pu::ui::Color{37,54,77,255}:pu::ui::Color{224,118,49,255},0,0,1920,150,0);
-        Label(r,"GlassNX Store",80,42,64,1100);Button(r,1510,35,310,80,"B  Back",false,[this](){CloseHub();});
+        r->RenderRectangleFill({18,28,43,255},0,0,1920,1080);
+        FillShape(r,AccentColor({37,54,77,255}),0,0,1920,150,0);
+        Glyph(r,"apps",75,45,62);
+        Label(r,"GlassNX Shop",155,31,64,1100);
+        Label(r,"Discover  /  Manage  /  Download",158,102,27,1100);
+        Button(r,1510,35,310,80,"B  Back",false,[this](){CloseHub();});
         Surface(r,55,180,360,820,28,{47,54,75,210});
-        const char *tabs[]={"Discover","Homebrew","My Collection","Sources","Downloads","Browser"};
-        for(int i=0;i<6;++i)Button(r,75,215+i*100,320,86,tabs[i],store_tab==i,[this,i](){if(i==5)OpenStoreBrowser();else SetStoreTab(i);});
+        const char *tabs[]={"Discover","Homebrew","My Collection","Sources","Downloads","Browser","Installed software"};
+        for(int i=0;i<7;++i)Button(r,75,205+i*86,320,76,tabs[i],store_tab==i,[this,i](){if(i==6)OpenStoreInstalled();else if(i==5)OpenStoreBrowser();else SetStoreTab(i);});
         Label(r,StorageText(),90,830,30,300);Label(r,"L / R   Sections",90,910,28,300);
         if(store_tab==5)RenderStoreBrowser(r);
         else if(store_tab==3){
@@ -2871,7 +2906,9 @@ namespace ul::menu::ui {
             Button(r,1150,845,670,85,"X  Refresh source",false,[this](){StoreSource(false);});
             Label(r,"Local file: /glassnx/store/"+ul::glassnx::StoreSlotFile(store_slot,"catalog.json"),490,953,27,1300);
         }else if(downloads){
-            Label(r,"Downloads",470,190,54,580);
+            Label(r,"Downloads",470,190,54,365);
+            const char *filters[]={"All","Active","Queued","Finished","Errors"};
+            Button(r,850,190,185,72,filters[static_cast<int>(store_queue_filter)],false,[this](){ChooseStoreQueueFilter();});
             Button(r,1050,190,360,72,"ZL  Queue options",false,[this](){StoreQueueOptions();});
             Button(r,1430,190,390,72,"ZR  Find artwork",false,[this](){LoadDownloadArtwork();});
             Surface(r,470,275,1350,340,30,{40,65,91,240});
@@ -2900,9 +2937,11 @@ namespace ul::menu::ui {
                 const int h=static_cast<int>(95.0*store_rates.Sample(i)/peak);
                 if(h)FillShape(r,{86,174,225,255},530+static_cast<int>(i)*41,575-h,34,h,2);
             }
-            const int start=(store_focus/3)*3;
-            for(int i=0;i<3&&start+i<static_cast<int>(store_queue.size());++i){
-                const int n=start+i,y=630+i*90;const auto &q=store_queue[n];
+            const auto visible=ul::glassnx::StoreQueueIndices(store_queue,store_queue_filter);
+            const auto selected=std::find(visible.begin(),visible.end(),store_focus);
+            const int start=selected==visible.end()?0:static_cast<int>(selected-visible.begin())/3*3;
+            for(int i=0;i<3&&start+i<static_cast<int>(visible.size());++i){
+                const int n=visible[start+i],y=630+i*90;const auto &q=store_queue[n];
                 FillShape(r,n==store_focus?AccentColor({62,96,132,255}):pu::ui::Color{36,48,66,255},470,y,1350,80,16);
                 const auto art=store_download_art.find(q.item.sha256);
                 if(art!=store_download_art.end())RoundedArt(r,art->second,485,y+7,66,66,10);
@@ -2912,7 +2951,7 @@ namespace ul::menu::ui {
                 Label(r,q.status,1440,y+22,30,340);
                 hits.push_back({470,y,1350,80,[this,n](){store_focus=n;}});
             }
-            if(store_queue.empty())Label(r,"Your download queue is empty",510,685,38,1250);
+            if(visible.empty())Label(r,store_queue.empty()?"Your download queue is empty":"No tasks match this filter",510,685,38,1250);
             Button(r,470,915,435,78,"A  Start / resume",false,[this](){StartStoreDownload();});
             Button(r,925,915,435,78,store_auto?"Y  Stop queue":"Y  Start queue",store_auto,[this](){ToggleStoreQueue();});
             Button(r,1380,915,440,78,store_job&&!store_job->IsCacheOnly()?(store_job->IsDownload()?"X  Pause":"X  Cancel"):"X  Remove",false,[this](){YieldStoreCache();if(store_job){store_auto=false;store_job->cancel=true;}else RemoveStoreItem();});
@@ -3066,9 +3105,9 @@ namespace ul::menu::ui {
     }
     void GlassShell::RenderStorageSoftware(Renderer &r){
         r->RenderRectangleFill({15,23,38,255},0,0,1920,1080);
-        Label(r,"Storage Center",100,65,62,1300);
+        Label(r,storage_from_store?"Installed software":"Storage Center",100,65,62,1300);
         Label(r,"ZL / ZR  Switch drive",835,100,27,620);
-        Button(r,1510,80,300,80,"B  Back",false,[this](){CloseHub();});
+        Button(r,1510,80,300,80,storage_from_store?"B  Shop":"B  Back",false,[this](){LeaveStorageSoftware();});
         Button(r,100,165,550,76,"System memory",!storage_sd,[this](){SwitchStorageDrive(false);});
         Button(r,670,165,550,76,"microSD card",storage_sd,[this](){SwitchStorageDrive(true);});
         Button(r,1240,165,570,76,"Y  Refresh",false,[this](){RefreshStorageSoftware();});

@@ -11,6 +11,28 @@ namespace ul::glassnx {
         if(status=="Queued"||status=="Failed"||status=="Canceled"||status=="Interrupted"||status=="Paused")return status;
         return "Queued";
     }
+    enum class StoreQueueFilter { All, Active, Queued, Finished, Errors };
+    inline bool StoreQueueMatches(const std::string &status,StoreQueueFilter filter){
+        switch(filter){
+            case StoreQueueFilter::All:return true;
+            case StoreQueueFilter::Active:return status=="Downloading";
+            case StoreQueueFilter::Queued:return status=="Queued"||status=="Paused"||status=="Interrupted";
+            case StoreQueueFilter::Finished:return status=="Verified"||status=="Saved (unchecked)";
+            case StoreQueueFilter::Errors:return status=="Failed"||status=="Canceled";
+        }
+        return false;
+    }
+    inline std::vector<int> StoreQueueIndices(const std::vector<StoreQueueRow> &queue,StoreQueueFilter filter){
+        std::vector<int> result;
+        for(std::size_t i=0;i<queue.size();++i)if(StoreQueueMatches(queue[i].status,filter))result.push_back(static_cast<int>(i));
+        return result;
+    }
+    inline int StoreQueueFocus(const std::vector<int> &indices,int current,int delta=0){
+        if(indices.empty())return -1;
+        const auto it=std::find(indices.begin(),indices.end(),current);
+        const int pos=it==indices.end()?0:static_cast<int>(it-indices.begin());
+        return indices[std::clamp(pos+delta,0,static_cast<int>(indices.size())-1)];
+    }
     inline int NextStoreItem(const std::vector<StoreQueueRow> &queue){
         for(std::size_t i=0;i<queue.size();++i)if(queue[i].status=="Queued")return static_cast<int>(i);
         return -1;

@@ -68,3 +68,6 @@ SUMEE Lite is a visual and architectural reference, not a code/asset dependency 
 
 ## Game Center 2.0 media preview
 Individual game pages now have an optional local muted trailer preview after 10 seconds without input. The first implementation uses bounded 480x270 JPEG frames at 10fps and a single streaming texture, stops on input or leaving the page, and disables during Safe Mode, suspended games and reduced motion. A local FFmpeg converter is supplied; no automatic MP4/online trailer playback or audio yet. See docs/GAME-CENTER.md. Hardware performance remains unverified.
+
+## GlassNX Shop integration
+The nxglassshop fork of pipensx has been reviewed. Native Shop UI now includes installed software management and download status filters while using the existing authorized HTTPS queue. The GPLv3 pipensx runtime, default external catalog, installer and Borealis UI are not linked into HOME; see docs/NXGLASSSHOP-INTEGRATION.md for architectural and licensing constraints.
