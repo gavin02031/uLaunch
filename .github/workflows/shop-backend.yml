@@ -29,4 +29,4 @@ jobs:
       - name: Compile independent torrent engine CLI
         run: make pc
       - name: Verify executable exists
-        run: test -x ./pipensx
+        run: test -x ./build-pc/pipensx
