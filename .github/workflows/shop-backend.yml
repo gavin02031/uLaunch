@@ -1,0 +1,32 @@
+name: Verify Shop backend engine
+on:
+  workflow_dispatch:
+  push:
+    branches: [glassnx]
+    paths:
+      - '.github/workflows/shop-backend.yml'
+      - 'docs/NXGLASSSHOP-INTEGRATION.md'
+permissions:
+  contents: read
+jobs:
+  engine-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout pinned independent backend
+        uses: actions/checkout@v4
+        with:
+          repository: gavin02031/nxglassshop
+          ref: bdf6d395ba06efae4e118af08d016001743d960c
+          submodules: recursive
+          persist-credentials: false
+      - name: Verify source revision
+        run: test "$(git rev-parse HEAD)" = bdf6d395ba06efae4e118af08d016001743d960c
+      - name: Install host compiler dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential python3 libcurl4-openssl-dev libssl-dev libzstd-dev zlib1g-dev libarchive-dev
+      - name: Compile independent torrent engine CLI
+        run: make pc
+      - name: Verify executable exists
+        run: test -x ./pipensx

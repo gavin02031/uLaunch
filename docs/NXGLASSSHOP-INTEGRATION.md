@@ -14,3 +14,6 @@ A complete runtime integration is not delivered. Evaluate a separately licensed,
 
 ## QA
 Test filters with interleaved statuses and active queue transitions, empty filters, removal/retry/reverify, touch and controller parity, Installed software entry/return, refusal while a job is active, Safe Mode, and both drives. Host tests verify filtering/index mapping; native build and hardware testing are separate.
+
+## Backend preservation and build gate
+The fork remains the independent GPLv3 source of truth; no source files or presets are removed from it. A read-only GitHub Actions workflow checks out its exact revision, including pinned dependencies, and compiles its existing headless portable torrent CLI. This does not run network transfers or ship the CLI, catalog, or installer in GlassNX. Passing this gate verifies host compilation only. Native Switch backend compilation, bounded transfer service, explicit authorization of sources, and IPC integration remain open. The upstream daemon currently exposes a diagnostic endpoint rather than a torrent engine. Its documented system-pool measurements rule out treating a full daemon as a drop-in replacement. Any separately distributed backend must retain its own license and notices, and not be linked into the GPLv2 shell without compatibility review.
