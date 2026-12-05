@@ -8,6 +8,8 @@ namespace ul::man {
     constexpr const char ActiveSystemPath[] = "sdmc:/atmosphere/contents/0100000000001000";
     constexpr const char BaseSystemPath[] = "sdmc:/glassnx/bin/uSystem";
 
+    bool HomeOverridePresent();
+    bool ParkHomeOverride(std::string &message);
     bool IsBasePresent();
     bool IsSystemActive();
 

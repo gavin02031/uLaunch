@@ -71,3 +71,6 @@ Individual game pages now have an optional local muted trailer preview after 10 
 
 ## GlassNX Shop integration
 The nxglassshop fork of pipensx has been reviewed. Native Shop UI now includes installed software management and download status filters while using the existing authorized HTTPS queue. The GPLv3 pipensx runtime, default external catalog, installer and Borealis UI are not linked into HOME; see docs/NXGLASSSHOP-INTEGRATION.md for architectural and licensing constraints.
+
+## Recovery-first stabilization
+Prioritize reversible HOME deactivation when binaries are missing, explicit activation, standalone recovery access, interrupted-update rollback tests, and conservative memory/performance improvements before expanding Store or frontend features. The first fix parks the single HOME override even when /glassnx is incomplete, without overwriting an existing backup. It does not automatically restore stock HOME on boot; see docs/HOME-RECOVERY.md.

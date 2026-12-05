@@ -58,6 +58,7 @@ namespace ul::man::ui {
 
         inline std::string GetStatus() {
             if(GlassUpdatePending())return "Interrupted update - recovery options";
+            if(HomeOverridePresent()&&!IsSystemActive())return "HOME override detected - disable / recover";
             std::string status = "GlassNX: ";
             if(IsBasePresent()) {
                 if(IsSystemActive()) {
@@ -153,39 +154,30 @@ namespace ul::man::ui {
     }
 
     void MainMenuLayout::activate_DefaultKey() {
-        if(GlassUpdatePending()) {
-            const auto action=g_MainApplication->CreateShowDialog("Interrupted update",
-                "Choose recovery, or restart into Nintendo HOME without clearing the pending update.",
-                {"Cancel","Nintendo HOME","Recovery options"},true);
-            if(action==2){update_DefaultKey();return;}
-            if(action!=1)return;
-            if(g_MainApplication->CreateShowDialog("Switch to Nintendo HOME?",
-                "Close all games first. Only the matching HOME override will be removed. Recovery files and saves remain intact.",
+        // A missing installation or incomplete update must not prevent
+        // the user from disabling the currently installed HOME override.
+        if(HomeOverridePresent()||GlassUpdatePending()){
+            if(g_MainApplication->CreateShowDialog("Disable custom HOME?",
+                "Close all games first. Rename the active HOME exefs.nsp to exefs.nsp.glassnx-disabled. This also disables any other replacement at that exact path. Keep all settings, games, saves and update backups.",
                 {"Cancel","Disable HOME"},true)!=1)return;
             std::string message;
-            const bool ok=DisableHomeForRecovery(message);
-            if(!ok){g_MainApplication->CreateShowDialog("GlassNX",message,{"OK"},true);return;}
-            if(g_MainApplication->CreateShowDialog("GlassNX",message,{"Restart now","Later"},true)==0){
+            if(!ParkHomeOverride(message)){g_MainApplication->CreateShowDialog("HOME recovery",message,{"OK"},true);return;}
+            this->activate_menu_item->SetName(GetStatus());this->ReloadMenu();
+            if(g_MainApplication->CreateShowDialog("HOME recovery",message,{"Restart now","Later"},true)==0){
                 g_MainApplication->FadeOut();RebootSystem();
             }
             return;
         }
-        if(IsBasePresent()) {
-            const bool ok=IsSystemActive()?DeactivateSystem():ActivateSystem();
-            if(!ok) {
-                g_MainApplication->CreateShowDialog("GlassNX","Could not change HOME override. If another exefs.nsp is installed, back it up and remove that file only before enabling GlassNX.",{"OK"},true);
-                return;
-            }
-
-            this->activate_menu_item->SetName(GetStatus());
-            this->ReloadMenu();
-
-            g_MainApplication->CreateShowDialog(GetLanguageString("activate_changes_title"), GetLanguageString("activate_changes"), { GetLanguageString("reboot") }, true);
-            g_MainApplication->FadeOut();
-            RebootSystem();
+        if(!IsBasePresent()){
+            g_MainApplication->CreateShowDialog("Installation incomplete","HOME override is not present. Leave it disabled until the full installation is restored.",{"OK"},true);return;
         }
-        else {
-            g_MainApplication->CreateShowDialog(GetLanguageString("activate_changes_title"), GetLanguageString("activate_not_present"), { GetLanguageString("ok") }, true);
+        if(g_MainApplication->CreateShowDialog("Enable GlassNX?","Install the verified local HOME override and restart. Keep the recovery app available.",{"Cancel","Enable"},true)!=1)return;
+        if(!ActivateSystem()){
+            g_MainApplication->CreateShowDialog("GlassNX","Could not safely activate HOME. Existing files were preserved.",{"OK"},true);return;
+        }
+        this->activate_menu_item->SetName(GetStatus());this->ReloadMenu();
+        if(g_MainApplication->CreateShowDialog("GlassNX","HOME enabled. Restart to apply.",{"Restart now","Later"},true)==0){
+            g_MainApplication->FadeOut();RebootSystem();
         }
     }
 

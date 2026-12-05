@@ -17,6 +17,9 @@ namespace ul::glassnx {
             if(!((c[i]>='0'&&c[i]<='9')||(c[i]>='a'&&c[i]<='f')))return false;
         return ParseReleaseVersion(v.substr(9),out);
     }
+    inline constexpr bool CanParkHomeOverride(bool regularActive,bool backupAbsent){
+        return regularActive&&backupAbsent;
+    }
     // A completed transaction must match every staged file, retain every
     // required backup and preserve its original HOME activation state.
     inline bool CanFinishPendingUpdate(bool validJournal,bool installedMatch,bool backupsPresent,bool homeMatches,bool lastExists){

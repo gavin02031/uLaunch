@@ -1,6 +1,9 @@
 #include <ul/man/man_Manager.hpp>
 #include <ul/ul_Include.hpp>
 #include <ul/fs/fs_Stdio.hpp>
+#include <ul/glassnx/UpdatePreflight.hpp>
+#include <sys/stat.h>
+#include <cerrno>
 
 namespace ul::man {
 
@@ -18,6 +21,33 @@ namespace ul::man {
             }
             fclose(fa);fclose(fb);return same;
         }
+    }
+    bool HomeOverridePresent(){
+        struct stat st{};
+        return stat(ActiveFile.c_str(),&st)==0;
+    }
+    bool ParkHomeOverride(std::string &message){
+        // Recovery must not depend on any file inside /glassnx.
+        // Preserve the override byte-for-byte, even if its owner is unknown.
+        const auto parked=ActiveFile+".glassnx-disabled";
+        struct stat st{},backup{};
+        const int active_rc=stat(ActiveFile.c_str(),&st);
+        const int active_error=errno;
+        if(active_rc!=0&&active_error==ENOENT){message="HOME override already absent. Restart to use stock HOME.";return true;}
+        const int backup_rc=stat(parked.c_str(),&backup);
+        const int backup_error=errno;
+        if(!ul::glassnx::CanParkHomeOverride(active_rc==0&&S_ISREG(st.st_mode),backup_rc!=0&&backup_error==ENOENT)){
+            message="Cannot safely park HOME override. A backup may already exist, or the SD card is unreadable. Nothing changed.";return false;
+        }
+        if(rename(ActiveFile.c_str(),parked.c_str())!=0){
+            message="Could not rename HOME override. No further writes attempted.";return false;
+        }
+        struct stat check{};
+        const bool saved=stat(parked.c_str(),&check)==0&&S_ISREG(check.st_mode)&&check.st_size==st.st_size;
+        const bool absent=stat(ActiveFile.c_str(),&check)!=0&&errno==ENOENT;
+        if(!saved||!absent){message="Rename completed but verification failed. Keep all files and inspect the SD card before rebooting.";return false;}
+        message="HOME override parked. Restart into your usual CFW. Games, saves, settings, update journal and other files were not touched.";
+        return true;
     }
     bool IsBasePresent() {
         return fs::ExistsFile(BaseFile) &&
